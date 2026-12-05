@@ -267,7 +267,7 @@ function txRowHTML(tx,actions){
   return `<div class="txrow">
     <span class="circle ${cls}">${circle}</span>
     <div class="main"><p class="title">${esc(title)}${label?` <span class="dim">· ${esc(label)}</span>`:''}</p>
-    <p class="sub">${esc(tx.date)} · ${esc(tx.category)}${tx.accountId?' · 已联动余额':''}</p></div>
+    <p class="sub">${esc(tx.date)} · ${esc(tx.category)}${tx.accountId?' <span class="nowrap">· 已联动余额</span>':''}</p></div>
     <span class="amt ${tx.type==='income'?'inc':isTransfer?'tr':''}">${isTransfer?'':tx.type==='income'?'+':'−'}${yuan(tx.amountCents)}</span>
     ${actions?`<button class="link-btn" data-tx-edit="${tx.id}" aria-label="编辑流水 ${esc(tx.note||tx.category)}">编辑</button><button class="x-btn" data-tx-del="${tx.id}" aria-label="删除流水 ${esc(tx.note||tx.category)}">×</button>`:''}
   </div>`;
@@ -384,7 +384,7 @@ function filteredFlowList(){
     (!ui.flowCat||tx.category===ui.flowCat)&&
     (!ui.flowAcct||txAccountLabel(tx).includes(ui.flowAcct))&&
     (!kw||(tx.note||'').includes(kw)||tx.category.includes(kw)||txAccountLabel(tx).includes(kw))
-  );
+  ).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||String(b.id).localeCompare(String(a.id)));
   return {monthTxs,list};
 }
 function renderFlowList(){

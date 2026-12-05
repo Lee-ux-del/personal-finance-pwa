@@ -36,6 +36,7 @@ p{margin:0}
 .card-shadow{box-shadow:var(--shadow-card)}
 .seg-shadow{box-shadow:var(--shadow-seg)}
 .dim{color:var(--dim)}
+.nowrap{white-space:nowrap}
 .shell{margin:0 auto;width:100%;max-width:1320px;padding:0 16px}
 @media(min-width:640px){.shell{padding:0 24px}}
 @media(min-width:1024px){.shell{padding:0 32px}}
