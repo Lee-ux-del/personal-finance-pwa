@@ -21,7 +21,19 @@ function normalizeState(v){
   if(s.settings.netMode!=='with'&&s.settings.netMode!=='without')s.settings.netMode='with';
   if(v.settings&&v.settings.emergencyTargetMonths!=null&&v.settings.emergencyMonths==null)s.settings.emergencyMonths=Number(v.settings.emergencyTargetMonths)||6;
   s.settings.emergencyMonths=Number(s.settings.emergencyMonths)||6;
-  s.assets=(Array.isArray(v.assets)?v.assets:[]).map(a=>({id:a.id,name:a.name||'',kind:a.kind||'asset',category:a.category||'',liquidity:a.liquidity||'liquid',amountCents:Number(a.amountCents)||0,institution:a.institution||'',note:a.note||'',updatedAt:Number(a.updatedAt)||0}));
+  s.assets=(Array.isArray(v.assets)?v.assets:[]).map(a=>{
+    // Fund NAV sync basis (additive, only meaningful for 基金 assets).
+    // Migration: parse the original space's note format
+    // "同步基准：YYYY-MM-DD 净值 X" when no explicit basis is stored.
+    let lastNav=a.lastNav!=null&&a.lastNav!==''?Number(a.lastNav):null;
+    let lastNavDate=a.lastNavDate||'';
+    if((!lastNav||!lastNavDate)&&a.category==='基金'&&typeof a.note==='string'){
+      const m=a.note.match(/同步基准[：:]\s*(\d{4}-\d{2}-\d{2})\s*净值\s*([\d.]+)/);
+      if(m){if(!lastNav)lastNav=Number(m[2]);if(!lastNavDate)lastNavDate=m[1];}
+    }
+    return {id:a.id,name:a.name||'',kind:a.kind||'asset',category:a.category||'',liquidity:a.liquidity||'liquid',amountCents:Number(a.amountCents)||0,institution:a.institution||'',note:a.note||'',updatedAt:Number(a.updatedAt)||0,
+      fundCode:(a.fundCode||'').toString().trim(),lastNav:lastNav!=null&&isFinite(lastNav)?lastNav:null,lastNavDate};
+  });
   s.transactions=(Array.isArray(v.transactions)?v.transactions:[]).map(t=>({id:t.id,type:t.type,amountCents:Number(t.amountCents)||0,category:t.category||'',date:t.date||'',note:t.note||'',account:t.account||'',accountId:t.accountId!=null?String(t.accountId):(t.assetId!=null?String(t.assetId):''),toAccountId:t.toAccountId!=null?String(t.toAccountId):(t.toAssetId!=null?String(t.toAssetId):''),seq:t.seq!=null?Number(t.seq):null}));
   {let maxSeq=0;for(const t of s.transactions)if(t.seq!=null)maxSeq=Math.max(maxSeq,t.seq);for(const t of s.transactions)if(t.seq==null)t.seq=++maxSeq;}
   s.budgets=(Array.isArray(v.budgets)?v.budgets:[]).map(b=>({id:b.id,category:b.category,amountCents:Number(b.amountCents)||0}));
@@ -37,7 +49,7 @@ function normalizeState(v){
 }
 function loadState(){try{const raw=localStorage.getItem(STORE_KEY);if(raw){const v=JSON.parse(raw);if(v&&typeof v==='object')return normalizeState(v);}}catch(e){}return emptyState();}
 let state=loadState();
-let ui={tab:'overview',txDraft:null,assetDraft:null,flowMonth:state.settings.selectedMonth||monthNow(),flowFilter:'all',flowKeyword:'',flowCat:'',flowAcct:'',txEditing:null,assetEditing:null,showAssetForm:false,showTxForm:false,txType:'expense',txCategory:'餐饮',riskMsg:'',settingsInit:false,settingsDraft:null,assetNotice:'',txNotice:''};
+let ui={tab:'overview',txDraft:null,assetDraft:null,flowMonth:state.settings.selectedMonth||monthNow(),flowFilter:'all',flowKeyword:'',flowCat:'',flowAcct:'',txEditing:null,assetEditing:null,showAssetForm:false,showTxForm:false,txType:'expense',txCategory:'餐饮',riskMsg:'',settingsInit:false,settingsDraft:null,assetNotice:'',txNotice:'',fundMsg:null,fundSyncing:null};
 let stampCounter=Date.now();
 function nextStamp(){const n=Date.now();stampCounter=Math.max(n,stampCounter+1);return stampCounter;}
 function nextTxSeq(){let m=0;for(const t of state.transactions)m=Math.max(m,Number(t.seq)||0);return m+1;}
@@ -59,6 +71,58 @@ function txAccountLabel(t){if(t.type==='transfer'){const f=account(t.accountId),
   return `${f?shortAssetLabel(f):''} → ${to?shortAssetLabel(to):''}`;}const a=account(t.accountId);if(a)return assetLabel(a,state.assets);return t.account||'';}
 function effectOn(asset,tx,role){const amt=Number(tx.amountCents)||0;const isLiab=asset.kind==='liability';if(tx.type==='transfer'){return role==='dest'?(isLiab?-amt:amt):(isLiab?amt:-amt);}if(tx.type==='income')return isLiab?-amt:amt;return isLiab?amt:-amt;}
 function applyTx(t,dir){const a=account(t.accountId);if(a)a.amountCents+=effectOn(a,t,'main')*dir;if(t.type==='transfer'){const b=account(t.toAccountId);if(b)b.amountCents+=effectOn(b,t,'dest')*dir;}}
+// Fund NAV sync (ratio method, same as the original space's daily sync):
+// new balance = old balance x new NAV / last NAV. No transaction is
+// created: floating P&L is not income/expense. No share count is needed.
+// The NAV comes from the fund company's public estimate feed via JSONP
+// (a plain fetch would hit CORS on a static page). Only the fund code
+// travels in the request URL; no personal data leaves the device.
+function fundCodeOf(a){return (a&&a.fundCode||'').trim()||'008163';}
+function fmtNav(n){return Number(n).toFixed(4);}
+let fundNavInFlight=false;
+function fetchFundNav(code){
+  return new Promise((resolve,reject)=>{
+    let done=false;
+    const prev=window.jsonpgz;
+    const cleanup=()=>{if(script.parentNode)script.parentNode.removeChild(script);window.jsonpgz=prev;};
+    const finish=(fn,arg)=>{if(done)return;done=true;clearTimeout(timer);cleanup();fn(arg);};
+    const script=document.createElement('script');
+    script.src=`https://fundgz.1234567.com.cn/js/${encodeURIComponent(code)}.js?rt=${Date.now()}`;
+    script.onerror=()=>finish(reject,new Error('nav fetch failed'));
+    const timer=setTimeout(()=>finish(reject,new Error('nav fetch timeout')),10000);
+    window.jsonpgz=data=>finish(resolve,data);
+    (document.head||document.documentElement).appendChild(script);
+  });
+}
+async function syncFundNav(assetId){
+  const a=account(assetId);
+  if(!a||fundNavInFlight)return;
+  fundNavInFlight=true;ui.fundSyncing=a.id;ui.fundMsg=null;renderAssets();
+  const code=fundCodeOf(a);
+  try{
+    const data=await fetchFundNav(code);
+    const nav=parseFloat(data&&data.dwjz);
+    const date=(data&&data.jzrq)||'';
+    if(!isFinite(nav)||nav<=0||!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new Error('bad nav payload');
+    const oldCents=Number(a.amountCents)||0;
+    if(a.lastNav!=null&&date===a.lastNavDate){
+      ui.fundMsg={assetId:a.id,error:false,text:`已是最新净值（${date}，代码 ${code}），无需同步。`};
+    }else if(a.lastNav!=null&&a.lastNavDate&&date<a.lastNavDate){
+      ui.fundMsg={assetId:a.id,error:true,text:`获取到的净值日期 ${date} 早于已记录的基准 ${a.lastNavDate}（代码 ${code}），未同步。`};
+    }else if(a.lastNav==null){
+      a.lastNav=nav;a.lastNavDate=date;a.updatedAt=nextStamp();
+      ui.fundMsg={assetId:a.id,error:false,text:`已记录基准净值 ${fmtNav(nav)}（${date}，代码 ${code}），余额不变；下个交易日净值更新后再点同步，就会按比例调整。`};
+    }else{
+      const newCents=Math.round(oldCents*nav/a.lastNav);
+      const diff=newCents-oldCents;
+      a.amountCents=newCents;a.lastNav=nav;a.lastNavDate=date;a.updatedAt=nextStamp();
+      ui.fundMsg={assetId:a.id,error:false,text:`已同步：净值 ${fmtNav(nav)}（${date}，代码 ${code}），余额 ${yuan(oldCents)} → ${yuan(newCents)}，浮盈 ${diff>=0?'+':''}${yuan(diff)}。`};
+    }
+  }catch(e){
+    ui.fundMsg={assetId:a.id,error:true,text:'同步失败：没拿到净值，请检查网络后重试。余额未变。'};
+  }
+  fundNavInFlight=false;ui.fundSyncing=null;persist();
+}
 function monthStats(month){const rows=state.transactions.filter(t=>t.date&&t.date.slice(0,7)===month);const income=rows.filter(t=>t.type==='income').reduce((s,t)=>s+Number(t.amountCents||0),0),expense=rows.filter(t=>t.type==='expense').reduce((s,t)=>s+Number(t.amountCents||0),0);return {income,expense,balance:income-expense};}
 function computeTotals(){
   let totalAssets=0,totalLiab=0,available=0,illiquid=0;
@@ -295,9 +359,11 @@ function renderAssets(){
   const kind=ed?ed.kind:(ui.assetKind||'asset');
   const liq=ed?ed.liquidity:(ui.assetLiquidity||'liquid');
   const cats=kind==='asset'?ASSET_CATS:LIAB_CATS;
-  const catVal=ed?ed.category:(ui.assetCategory||(kind==='asset'?'银行卡':'信用卡'));
   const ad=ui.assetDraft||{};
+  const catVal=ad.category??(ed?ed.category:(ui.assetCategory||(kind==='asset'?'银行卡':'信用卡')));
+  const isFundForm=kind==='asset'&&catVal==='基金';
   const assetNotice=ui.assetNotice;ui.assetNotice='';
+  const fundMsg=ui.fundMsg;ui.fundMsg=null;
   const groups=[['asset','我的资产'],['liability','我的负债']].map(([k,label])=>{
     const list=[...state.assets.filter(a=>a.kind===k)].sort((a,b)=>(Number(b.updatedAt)||0)-(Number(a.updatedAt)||0));
     const sum=list.reduce((s,a)=>s+Number(a.amountCents||0),0);
@@ -306,12 +372,18 @@ function renderAssets(){
     return `<section>
       <div class="sec-head"><h3>${label}</h3><span class="dim">${k==='asset'?`可用 ${yuan(availSum)} · 不动 ${yuan(illSum)} · 共 ${yuan(sum)}`:yuan(sum)}</span></div>
       <div class="list-card" style="margin-top:8px">
-        ${list.length===0?'<p class="empty">暂无记录</p>':list.map(a=>`<div class="asset-row">
-          <div class="main"><p class="name">${esc(a.name)}</p><p class="sub">${esc(a.category)}${k==='asset'?` · ${a.liquidity==='illiquid'?'不动资产':'可用资产'}`:''}${a.institution?` · ${esc(a.institution)}`:''}${a.note?` · ${esc(a.note)}`:''}</p></div>
+        ${list.length===0?'<p class="empty">暂无记录</p>':list.map(a=>{
+          const isFund=k==='asset'&&a.category==='基金';
+          const fundLine=isFund?` · 代码 ${esc(fundCodeOf(a))}${a.lastNav!=null?` · 净值 ${fmtNav(a.lastNav)} · ${esc(a.lastNavDate||'日期未知')}`:' · 未记录基准净值'}`:'';
+          const msg=fundMsg&&String(fundMsg.assetId)===String(a.id)?`<p class="fund-msg${fundMsg.error?' err':''}">${esc(fundMsg.text)}</p>`:'';
+          return `<div class="asset-row">
+          <div class="main"><p class="name">${esc(a.name)}</p><p class="sub">${esc(a.category)}${k==='asset'?` · ${a.liquidity==='illiquid'?'不动资产':'可用资产'}`:''}${a.institution?` · ${esc(a.institution)}`:''}${fundLine}${a.note?` · ${esc(a.note)}`:''}</p></div>
           <span class="amt ${k==='liability'?'liab':''}">${yuan(a.amountCents)}</span>
+          ${isFund?`<button class="fund-btn" data-fund-sync="${a.id}" ${ui.fundSyncing===a.id?'disabled':''} aria-label="同步 ${esc(a.name)} 基金净值">${ui.fundSyncing===a.id?'同步中…':'同步净值'}</button>`:''}
           <button class="link-btn" data-asset-edit="${a.id}" aria-label="编辑 ${esc(a.name)}">编辑</button>
           <button class="x-btn" data-asset-del="${a.id}" aria-label="删除 ${esc(a.name)}">×</button>
-        </div>`).join('')}
+        </div>${msg}`;
+        }).join('')}
       </div>
     </section>`;
   }).join('');
@@ -340,6 +412,11 @@ function renderAssets(){
           <div class="field"><label>机构<input name="institution" value="${esc(ad.institution??(ed?ed.institution:''))}" placeholder="如：招商银行" maxlength="40"></label></div>
           <div class="field"><label>备注<input name="note" value="${esc(ad.note??(ed?ed.note:''))}" placeholder="可选" maxlength="120"></label></div>
         </div>
+        ${isFundForm?`<div class="form-grid">
+          <div class="field"><label>基金代码<input name="fundCode" value="${esc(ad.fundCode??(ed?ed.fundCode:''))}" placeholder="008163（留空即 008163）" maxlength="10" inputmode="numeric"></label></div>
+          <div class="field"><label>基准净值<input name="lastNav" type="number" inputmode="decimal" min="0" step="0.0001" value="${ad.lastNav??(ed&&ed.lastNav!=null?fmtNav(ed.lastNav):'')}" placeholder="上次同步的单位净值"></label></div>
+        </div>
+        <p class="dim" style="font-size:12px">同步净值按“新净值 ÷ 基准净值”按比例调余额，不记流水。基准净值留空时，第一次同步只记录基准、余额不变。</p>`:''}
         <p class="err hidden" id="assetErr"></p>
         <button type="submit" class="btn-accent full" aria-label="保存资产">${ed?'保存修改':'添加'}</button>
       </div>
@@ -353,9 +430,12 @@ function renderAssets(){
   });
   if(show){
     const form=$('#assetForm');
-    const saveAssetDraft=()=>{const f=$('#assetForm');if(f)ui.assetDraft={name:f.elements.name.value,amount:f.elements.amount.value,institution:f.elements.institution.value,note:f.elements.note.value};};
+    const saveAssetDraft=()=>{const f=$('#assetForm');if(f)ui.assetDraft={name:f.elements.name.value,amount:f.elements.amount.value,institution:f.elements.institution.value,note:f.elements.note.value,category:f.elements.category?f.elements.category.value:undefined,fundCode:f.elements.fundCode?f.elements.fundCode.value:undefined,lastNav:f.elements.lastNav?f.elements.lastNav.value:undefined};};
+    const catSel=form.elements.category;
+    if(catSel)catSel.addEventListener('change',()=>{saveAssetDraft();ui.assetCategory=catSel.value;renderAssets();const f2=$('#assetForm');if(f2)f2.scrollIntoView({behavior:'smooth',block:'start'});});
   $$('#assetKindPills button').forEach(b=>b.addEventListener('click',()=>{
       saveAssetDraft();ui.assetKind=b.dataset.kind;ui.assetCategory=b.dataset.kind==='asset'?'银行卡':'信用卡';
+      if(ui.assetDraft)ui.assetDraft.category=ui.assetCategory;
       if(ui.assetEditing){/* editing keeps values; kind switch re-renders with saved draft category reset like original */ }
       renderAssets();
     }));
@@ -369,7 +449,13 @@ function renderAssets(){
       if(!name){errEl.textContent='请填写名称';errEl.classList.remove('hidden');return;}
       if(amt===''||Number(amt)<0){errEl.textContent='请填写正确金额';errEl.classList.remove('hidden');return;}
       const cents=Math.round(parseFloat(amt||'0')*100);
-      const row={name,category:d.get('category'),kind:d.get('kind'),liquidity:d.get('kind')==='asset'?d.get('liquidity'):'liquid',amountCents:cents,institution:(d.get('institution')||'').toString().trim(),note:(d.get('note')||'').toString().trim()};
+      // Fund fields only exist in the form while category is 基金；otherwise
+      // keep whatever basis the record already had.
+      const fundCode=form.elements.fundCode?form.elements.fundCode.value.trim():(ed?ed.fundCode||'':'');
+      const lastNavRaw=form.elements.lastNav?form.elements.lastNav.value:'';
+      const lastNav=lastNavRaw!==''&&isFinite(Number(lastNavRaw))?Number(lastNavRaw):(form.elements.lastNav?null:(ed?ed.lastNav??null:null));
+      const row={name,category:d.get('category'),kind:d.get('kind'),liquidity:d.get('kind')==='asset'?d.get('liquidity'):'liquid',amountCents:cents,institution:(d.get('institution')||'').toString().trim(),note:(d.get('note')||'').toString().trim(),
+        fundCode,lastNav,lastNavDate:ed?ed.lastNavDate||'':''};
       if(ed){Object.assign(ed,row);ed.updatedAt=nextStamp();}
       else state.assets.push({id:newId(),...row,updatedAt:nextStamp()});
       ui.showAssetForm=false;ui.assetEditing=null;ui.assetDraft=null;
@@ -386,6 +472,7 @@ function renderAssets(){
     state.assets=state.assets.filter(a=>String(a.id)!==String(aid));
     persist();
   }));
+  $$('#page-assets [data-fund-sync]').forEach(b=>b.addEventListener('click',()=>{syncFundNav(b.dataset.fundSync);}));
 }
 function flowMonthStats(){const m=ui.flowMonth;const v=monthStats(m),p=monthStats(monthShift(m,-1));return {view:v,prev:p};}
 function diffLineHTML(cur,prev,label,invert){

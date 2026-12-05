@@ -171,6 +171,10 @@ main{margin-top:16px}
 .asset-row .sub{font-size:12px;color:var(--dim);margin-top:2px}
 .asset-row .amt{font-weight:600;white-space:nowrap}
 .asset-row .amt.liab{color:var(--danger)}
+.fund-btn{border:1px solid var(--accent);background:transparent;color:var(--accent);border-radius:999px;padding:6px 10px;font-size:12px;font-weight:500;white-space:nowrap;flex-shrink:0}
+.fund-btn:disabled{opacity:0.5}
+.fund-msg{padding:10px 16px;font-size:13px;color:var(--accent);line-height:1.6}
+.fund-msg.err{color:var(--danger)}
 .note-text{font-size:13px;color:var(--dim);padding:0 4px;line-height:1.6}
 
 /* Forms */
