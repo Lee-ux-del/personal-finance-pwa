@@ -524,6 +524,8 @@ function bindTxForm(){
     applyTx(row,1);
     ui.txEditing=null;ui.txDraft=null;
     persist();
+    const qi=$('#quickInput');if(qi)qi.value='';
+    const qr=$('#quickResult');if(qr)qr.textContent='';
   });
 }
 function startEditTx(idv){
@@ -562,12 +564,6 @@ function renderFlow(){
         ${prev.income===0&&prev.expense===0?'<span>上月没有记录可对比</span>':''}
       </div>
     </section>
-    <section class="card card-sm">
-      <h2>一句话记账</h2>
-      <p class="muted-text">比如：花呗买烟17元、微信买馍1元、昨天地铁3元、收到微信收款10元。识别后先确认再保存。</p>
-      <div class="quick-row"><input id="quickInput" inputmode="text" autocomplete="off" placeholder="说一句，例如：花呗买烟17元"><button type="button" id="quickMic" class="mic-btn" aria-label="语音输入">🎤</button><button type="button" id="quickParse" class="btn-accent">识别</button></div>
-      <p id="quickResult" class="quick-result"></p>
-    </section>
     ${txFormHTML()}
     ${expEntries.length>0?`<section class="card card-sm">
       <h3>${ymLabel(ui.flowMonth)}支出构成</h3>
@@ -589,7 +585,7 @@ function renderFlow(){
   </div>`;
   $('#monthPrev').addEventListener('click',()=>{ui.flowMonth=monthShift(ui.flowMonth,-1);state.settings.selectedMonth=ui.flowMonth;persist();});
   $('#monthNext').addEventListener('click',()=>{if(ui.flowMonth<monthNow()){ui.flowMonth=monthShift(ui.flowMonth,1);state.settings.selectedMonth=ui.flowMonth;persist();}});
-  bindTxForm();bindQuickParse();
+  bindTxForm();
   $('#flowKeyword').addEventListener('input',e=>{ui.flowKeyword=e.target.value;renderFlowList();updateFlowCount();});
   $('#flowCatFilter').addEventListener('change',e=>{ui.flowCat=e.target.value;renderFlowList();updateFlowCount();});
   $('#flowAcctFilter').addEventListener('change',e=>{ui.flowAcct=e.target.value;renderFlowList();updateFlowCount();});
@@ -752,7 +748,7 @@ function bindQuickParse(){
     if(!parsed||parsed.error){result.textContent=parsed&&parsed.error?parsed.error:'没识别出来，请换个说法再试一次。';return;}
     ui.txEditing=null;ui.txType=parsed.type;
     ui.txCategory=parsed.type==='transfer'?'内部转账':parsed.category;
-    renderFlow();
+    setTab('flow');
     const f=$('#txForm');if(!f)return;
     f.elements.type.value=parsed.type;
     f.elements.amount.value=(parsed.amountCents/100).toFixed(2);
@@ -776,19 +772,6 @@ function bindQuickParse(){
   };
   $('#quickParse').addEventListener('click',run);
   input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();run();}});
-  const mic=$('#quickMic');
-  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(!SR){mic.addEventListener('click',()=>{$('#quickResult').textContent='这个浏览器不支持网页语音识别，请点键盘上的麦克风，用手机自带语音输入说一句话。';});return;}
-  let rec=null;
-  mic.addEventListener('click',()=>{
-    if(rec){try{rec.stop();}catch(e){}return;}
-    rec=new SR();rec.lang='zh-CN';rec.interimResults=false;rec.maxAlternatives=1;
-    mic.classList.add('listening');mic.textContent='●';
-    rec.onresult=e=>{input.value=e.results[0][0].transcript;run();};
-    rec.onerror=()=>{$('#quickResult').textContent='没听清，请再说一次，或直接打字。';};
-    rec.onend=()=>{mic.classList.remove('listening');mic.textContent='🎤';rec=null;};
-    try{rec.start();}catch(e){rec=null;mic.classList.remove('listening');mic.textContent='🎤';}
-  });
 }
 function render(){
   renderHero();renderTabs();renderOverview();renderAssets();renderFlow();renderRisk();
@@ -814,4 +797,5 @@ $('#importFile').addEventListener('change',async e=>{
   finally{e.target.value='';}
 });
 if('serviceWorker'in navigator&&location.protocol!=='file:')window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+bindQuickParse();
 render();

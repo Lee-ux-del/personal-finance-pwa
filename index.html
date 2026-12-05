@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="个人财务与风控">
@@ -21,6 +21,11 @@
   </div>
 
   <header class="hero card-shadow" id="hero"></header>
+
+  <div class="quickbar" id="quickBar">
+    <div class="quick-row"><input id="quickInput" inputmode="text" autocomplete="off" enterkeyhint="go" aria-label="一句话记账" placeholder="一句话记账，例如：花呗买烟17元"><button type="button" id="quickParse" class="btn-accent">识别</button></div>
+    <p id="quickResult" class="quick-result"></p>
+  </div>
 
   <nav class="tabs" aria-label="主导航" id="tabNav"></nav>
 
