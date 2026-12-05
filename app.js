@@ -21,22 +21,26 @@ function normalizeState(v){
   if(s.settings.netMode!=='with'&&s.settings.netMode!=='without')s.settings.netMode='with';
   if(v.settings&&v.settings.emergencyTargetMonths!=null&&v.settings.emergencyMonths==null)s.settings.emergencyMonths=Number(v.settings.emergencyTargetMonths)||6;
   s.settings.emergencyMonths=Number(s.settings.emergencyMonths)||6;
-  s.assets=(Array.isArray(v.assets)?v.assets:[]).map(a=>({id:a.id,name:a.name||'',kind:a.kind||'asset',category:a.category||'',liquidity:a.liquidity||'liquid',amountCents:Number(a.amountCents)||0,institution:a.institution||'',note:a.note||''}));
-  s.transactions=(Array.isArray(v.transactions)?v.transactions:[]).map(t=>({id:t.id,type:t.type,amountCents:Number(t.amountCents)||0,category:t.category||'',date:t.date||'',note:t.note||'',account:t.account||'',accountId:t.accountId!=null?String(t.accountId):(t.assetId!=null?String(t.assetId):''),toAccountId:t.toAccountId!=null?String(t.toAccountId):(t.toAssetId!=null?String(t.toAssetId):'')}));
+  s.assets=(Array.isArray(v.assets)?v.assets:[]).map(a=>({id:a.id,name:a.name||'',kind:a.kind||'asset',category:a.category||'',liquidity:a.liquidity||'liquid',amountCents:Number(a.amountCents)||0,institution:a.institution||'',note:a.note||'',updatedAt:Number(a.updatedAt)||0}));
+  s.transactions=(Array.isArray(v.transactions)?v.transactions:[]).map(t=>({id:t.id,type:t.type,amountCents:Number(t.amountCents)||0,category:t.category||'',date:t.date||'',note:t.note||'',account:t.account||'',accountId:t.accountId!=null?String(t.accountId):(t.assetId!=null?String(t.assetId):''),toAccountId:t.toAccountId!=null?String(t.toAccountId):(t.toAssetId!=null?String(t.toAssetId):''),seq:t.seq!=null?Number(t.seq):null}));
+  {let maxSeq=0;for(const t of s.transactions)if(t.seq!=null)maxSeq=Math.max(maxSeq,t.seq);for(const t of s.transactions)if(t.seq==null)t.seq=++maxSeq;}
   s.budgets=(Array.isArray(v.budgets)?v.budgets:[]).map(b=>({id:b.id,category:b.category,amountCents:Number(b.amountCents)||0}));
   s.alerts=(Array.isArray(v.alerts)?v.alerts:[]).map(a=>{
-    if('done' in a&&!('status' in a))return {id:a.id,title:a.title||'',level:'medium',detail:'',status:a.done?'resolved':'open',createdAt:todayStr()};
-    return {id:a.id,title:a.title||'',level:a.level||'medium',detail:a.detail||'',status:a.status||'open',createdAt:a.createdAt||todayStr()};
+    if('done' in a&&!('status' in a))return {id:a.id,title:a.title||'',level:'medium',detail:'',status:a.done?'resolved':'open',createdAt:todayStr(),updatedAt:Number(a.updatedAt)||0};
+    return {id:a.id,title:a.title||'',level:a.level||'medium',detail:a.detail||'',status:a.status||'open',createdAt:a.createdAt||todayStr(),updatedAt:Number(a.updatedAt)||0};
   });
   s.security=(Array.isArray(v.security)?v.security:[]).map(x=>{
-    if('title' in x&&!('name' in x))return {id:x.id,name:x.title||'',category:'其他',status:x.done?'safe':'warning',twoFactor:false,lastChecked:'',note:''};
-    return {id:x.id,name:x.name||'',category:x.category||'其他',status:x.status||'safe',twoFactor:!!x.twoFactor,lastChecked:x.lastChecked||'',note:x.note||''};
+    if('title' in x&&!('name' in x))return {id:x.id,name:x.title||'',category:'其他',status:x.done?'safe':'warning',twoFactor:false,lastChecked:'',note:'',updatedAt:Number(x.updatedAt)||0};
+    return {id:x.id,name:x.name||'',category:x.category||'其他',status:x.status||'safe',twoFactor:!!x.twoFactor,lastChecked:x.lastChecked||'',note:x.note||'',updatedAt:Number(x.updatedAt)||0};
   });
   return s;
 }
 function loadState(){try{const raw=localStorage.getItem(STORE_KEY);if(raw){const v=JSON.parse(raw);if(v&&typeof v==='object')return normalizeState(v);}}catch(e){}return emptyState();}
 let state=loadState();
-let ui={tab:'overview',txDraft:null,assetDraft:null,flowMonth:state.settings.selectedMonth||monthNow(),flowFilter:'all',flowKeyword:'',flowCat:'',flowAcct:'',txEditing:null,assetEditing:null,showAssetForm:false,showTxForm:false,txType:'expense',txCategory:'餐饮',riskMsg:'',settingsInit:false};
+let ui={tab:'overview',txDraft:null,assetDraft:null,flowMonth:state.settings.selectedMonth||monthNow(),flowFilter:'all',flowKeyword:'',flowCat:'',flowAcct:'',txEditing:null,assetEditing:null,showAssetForm:false,showTxForm:false,txType:'expense',txCategory:'餐饮',riskMsg:'',settingsInit:false,settingsDraft:null,assetNotice:'',txNotice:''};
+let stampCounter=Date.now();
+function nextStamp(){const n=Date.now();stampCounter=Math.max(n,stampCounter+1);return stampCounter;}
+function nextTxSeq(){let m=0;for(const t of state.transactions)m=Math.max(m,Number(t.seq)||0);return m+1;}
 const $=(s,root=document)=>root.querySelector(s),$$=(s,root=document)=>[...root.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const yuan=c=>{const v=(Number(c)||0)/100;return `¥${v.toLocaleString('zh-CN',{minimumFractionDigits:v%1===0?0:2,maximumFractionDigits:2})}`;};
@@ -46,7 +50,13 @@ const newId=()=>crypto.randomUUID?crypto.randomUUID():`${Date.now()}-${Math.rand
 function persist(){try{localStorage.setItem(STORE_KEY,JSON.stringify(state));}catch(e){}render();}
 function account(idv){if(idv==null||idv==='')return undefined;return state.assets.find(x=>String(x.id)===String(idv));}
 function assetLabel(a,all){const withInst=x=>(x.institution&&!x.name.includes(x.institution))?`${x.name}（${x.institution}）`:x.name;const label=withInst(a);return all.some(x=>String(x.id)!==String(a.id)&&withInst(x)===label)?`${label} · ${a.category}`:label;}
-function txAccountLabel(t){if(t.type==='transfer'){const f=account(t.accountId),to=account(t.toAccountId);return `${f?assetLabel(f,state.assets):''} → ${to?assetLabel(to,state.assets):''}`;}const a=account(t.accountId);if(a)return assetLabel(a,state.assets);return t.account||'';}
+function shortAssetLabel(a){const label=(a.institution&&!a.name.includes(a.institution))?`${a.name}（${a.institution}）`:a.name;return label;}
+function txAccountLabel(t){if(t.type==='transfer'){const f=account(t.accountId),to=account(t.toAccountId);
+  // Keep the row label short enough to read on a phone: same name on both
+  // sides -> show the institutions (the part that differs); different names
+  // -> plain names. Full names stay visible on the asset page (M2).
+  if(f&&to){if(f.name===to.name)return `${f.institution||f.name} → ${to.institution||to.name}`;return `${f.name} → ${to.name}`;}
+  return `${f?shortAssetLabel(f):''} → ${to?shortAssetLabel(to):''}`;}const a=account(t.accountId);if(a)return assetLabel(a,state.assets);return t.account||'';}
 function effectOn(asset,tx,role){const amt=Number(tx.amountCents)||0;const isLiab=asset.kind==='liability';if(tx.type==='transfer'){return role==='dest'?(isLiab?-amt:amt):(isLiab?amt:-amt);}if(tx.type==='income')return isLiab?-amt:amt;return isLiab?amt:-amt;}
 function applyTx(t,dir){const a=account(t.accountId);if(a)a.amountCents+=effectOn(a,t,'main')*dir;if(t.type==='transfer'){const b=account(t.toAccountId);if(b)b.amountCents+=effectOn(b,t,'dest')*dir;}}
 function monthStats(month){const rows=state.transactions.filter(t=>t.date&&t.date.slice(0,7)===month);const income=rows.filter(t=>t.type==='income').reduce((s,t)=>s+Number(t.amountCents||0),0),expense=rows.filter(t=>t.type==='expense').reduce((s,t)=>s+Number(t.amountCents||0),0);return {income,expense,balance:income-expense};}
@@ -64,11 +74,17 @@ function computeTotals(){
 }
 function trendPoints(){
   const cur=monthNow(),t=computeTotals();
-  const months=new Set([cur]);
-  for(const tx of state.transactions)if(tx.date)months.add(tx.date.slice(0,7));
-  const sorted=[...months].sort().slice(-12);
-  const balances=sorted.map(m=>monthStats(m).balance);
-  return sorted.map((m,i)=>({month:m,netWorthCents:t.net-balances.slice(i+1).reduce((s,v)=>s+v,0)}));
+  // Estimate only: continuous months from the earliest transaction month
+  // (clamped to <= current month) through the current month, so months
+  // with no transactions repeat the previous value and future-dated
+  // transactions cannot pollute the current month's estimate.
+  let start=cur;
+  for(const tx of state.transactions)if(tx.date){const m=tx.date.slice(0,7);if(m<=cur&&m<start)start=m;}
+  const months=[];let m=start;
+  while(m<=cur){months.push(m);m=monthShift(m,1);}
+  const sorted=months.slice(-12);
+  const balances=sorted.map(mm=>monthStats(mm).balance);
+  return sorted.map((mm,i)=>({month:mm,netWorthCents:t.net-balances.slice(i+1).reduce((s,v)=>s+v,0)}));
 }
 function computeRisk(t){
   const debtRatio=t.totalAssets>0?Math.round((t.totalLiab/t.totalAssets)*100):0;
@@ -145,7 +161,7 @@ function renderHero(){
     <div>
       <p class="hero-label">${withMode?'净资产（含不动资产）':'可用净资产（不含不动资产）'}</p>
       <p class="font-ledger hero-num">${yuan(withMode?t.net:t.availableNet)}</p>
-      <p class="hero-sub">${withMode?`总资产 ${yuan(t.totalAssets)} − 总负债 ${yuan(t.totalLiab)}`:`可用资产 ${yuan(t.available)} − 总负债 ${yuan(t.totalLiab)}`}${trend.length>=2?` · 较上月 ${trendDelta>=0?'+':'−'}${yuan(Math.abs(trendDelta))}`:''}</p>
+      <p class="hero-sub">${withMode?`总资产 ${yuan(t.totalAssets)} − 总负债 ${yuan(t.totalLiab)}`:`可用资产 ${yuan(t.available)} − 总负债 ${yuan(t.totalLiab)}`}${withMode&&trend.length>=2?` · 较上月 ${trendDelta>=0?'+':'−'}${yuan(Math.abs(trendDelta))}`:''}</p>
     </div>
     <div class="hero-grid">
       <div class="hero-split">
@@ -182,7 +198,7 @@ function renderOverview(){
   const viewMonth=ui.flowMonth,viewStats=monthStats(viewMonth);
   const alloc=ASSET_CATS.map(c=>({cat:c,sum:state.assets.filter(a=>a.kind==='asset'&&a.category===c).reduce((s,a)=>s+Number(a.amountCents||0),0)})).filter(x=>x.sum>0).sort((a,b)=>b.sum-a.sum);
   const trendMax=Math.max(1,...trend.map(p=>p.netWorthCents)),trendMin=Math.min(0,...trend.map(p=>p.netWorthCents));
-  const recent=[...state.transactions].sort((a,b)=>(b.date||'').localeCompare(a.date||'')||String(b.id).localeCompare(String(a.id))).slice(0,5);
+  const recent=[...state.transactions].sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(Number(b.seq)||0)-(Number(a.seq)||0)).slice(0,5);
   const budgetRows=state.budgets.map(b=>{
     const spent=state.transactions.filter(x=>x.type==='expense'&&x.date&&x.date.slice(0,7)===viewMonth&&x.category===b.category).reduce((s,x)=>s+Number(x.amountCents||0),0);
     const pct=b.amountCents>0?Math.min(100,Math.round((spent/b.amountCents)*100)):0;
@@ -208,7 +224,7 @@ function renderOverview(){
       <p class="err hidden" id="catBudgetErr"></p>
     </section></div>
     <section class="card span7">
-      <div class="row-between"><h2>净资产趋势 <span style="font-size:12px;font-weight:400;color:var(--dim)">（含不动资产口径）</span></h2>${trend.length>=2?`<span class="dim ${trendDelta>=0?'good':'bad'}" style="font-size:12px;font-weight:500">较上月 ${trendDelta>=0?'+':'−'}${yuan(Math.abs(trendDelta))}</span>`:''}</div>
+      <div class="row-between"><h2>净资产趋势 <span style="font-size:12px;font-weight:400;color:var(--dim)">（含不动资产口径 · 趋势为估算值）</span></h2>${trend.length>=2?`<span class="dim ${trendDelta>=0?'good':'bad'}" style="font-size:12px;font-weight:500">较上月 ${trendDelta>=0?'+':'−'}${yuan(Math.abs(trendDelta))}</span>`:''}</div>
       ${trend.length===0?'<p class="muted-text">暂无趋势数据。</p>':trend.length===1?`<p class="muted-text">${ymLabel(trend[0].month)}净资产 ${yuan(trend[0].netWorthCents)}。从这个月起每月自动记录，往后就能看到曲线了。</p>`:`
       <div class="trend" role="img" aria-label="近 ${trend.length} 个月净资产走势，最新 ${yuan(trend[trend.length-1].netWorthCents)}">
         ${trend.map((p,i)=>{const h=Math.max(6,Math.round(((p.netWorthCents-trendMin)/Math.max(1,trendMax-trendMin))*100));const isLast=i===trend.length-1;return `<div class="trend-col"><span class="tval">${yuanShort(p.netWorthCents)}</span><div class="tbar ${isLast?'last':''}" style="height:${h*0.72}px;background:${isLast?'var(--accent)':'var(--accent2)'}"></div><span class="tmon">${Number(p.month.slice(5))}月</span></div>`;}).join('')}
@@ -266,7 +282,7 @@ function txRowHTML(tx,actions){
   const cls=isTransfer?'tr':tx.type==='income'?'in':'out';
   return `<div class="txrow">
     <span class="circle ${cls}">${circle}</span>
-    <div class="main"><p class="title">${esc(title)}${label?` <span class="dim">· ${esc(label)}</span>`:''}</p>
+    <div class="main"><p class="title"><span class="tname">${esc(title)}</span>${label?`<span class="dim tx-label">· ${esc(label)}</span>`:''}</p>
     <p class="sub">${esc(tx.date)} · ${esc(tx.category)}${tx.accountId?' <span class="nowrap">· 已联动余额</span>':''}</p></div>
     <span class="amt ${tx.type==='income'?'inc':isTransfer?'tr':''}">${isTransfer?'':tx.type==='income'?'+':'−'}${yuan(tx.amountCents)}</span>
     ${actions?`<button class="link-btn" data-tx-edit="${tx.id}" aria-label="编辑流水 ${esc(tx.note||tx.category)}">编辑</button><button class="x-btn" data-tx-del="${tx.id}" aria-label="删除流水 ${esc(tx.note||tx.category)}">×</button>`:''}
@@ -281,8 +297,9 @@ function renderAssets(){
   const cats=kind==='asset'?ASSET_CATS:LIAB_CATS;
   const catVal=ed?ed.category:(ui.assetCategory||(kind==='asset'?'银行卡':'信用卡'));
   const ad=ui.assetDraft||{};
+  const assetNotice=ui.assetNotice;ui.assetNotice='';
   const groups=[['asset','我的资产'],['liability','我的负债']].map(([k,label])=>{
-    const list=state.assets.filter(a=>a.kind===k);
+    const list=[...state.assets.filter(a=>a.kind===k)].sort((a,b)=>(Number(b.updatedAt)||0)-(Number(a.updatedAt)||0));
     const sum=list.reduce((s,a)=>s+Number(a.amountCents||0),0);
     const availSum=list.filter(a=>a.liquidity!=='illiquid').reduce((s,a)=>s+Number(a.amountCents||0),0);
     const illSum=sum-availSum;
@@ -301,6 +318,7 @@ function renderAssets(){
   $('#page-assets').innerHTML=`
   <div class="stack">
     <p class="note-text">余额已和流水联动：在「流水」页记账时选这个账户，收入自动加、支出自动减，删流水自动回滚。这里仍可手动改余额对账。</p>
+    ${assetNotice?`<p class="accent-text" style="font-size:13px;padding:0 4px">${esc(assetNotice)}</p>`:''}
     <button class="btn-accent full" id="assetAddBtn" aria-label="添加资产或负债" style="border-radius:14px;padding:12px">＋ 添加资产 / 负债</button>
     ${show?`<form class="card scroll-mt" id="assetForm">
       ${ed?`<div class="edit-banner"><span>正在编辑「${esc(ed.name)}」，改完点保存修改即可</span><button type="button" id="assetCancelEdit">取消</button></div>`:''}
@@ -329,7 +347,7 @@ function renderAssets(){
     ${groups}
   </div>`;
   $('#assetAddBtn').addEventListener('click',()=>{
-    ui.showAssetForm=!ui.showAssetForm;ui.assetEditing=null;ui.assetDraft=null;ui.assetLiquidity='liquid';ui.assetKind='asset';ui.assetCategory='银行卡';
+    ui.showAssetForm=!ui.showAssetForm;ui.assetEditing=null;ui.assetDraft=null;ui.assetNotice='';ui.assetLiquidity='liquid';ui.assetKind='asset';ui.assetCategory='银行卡';
     renderAssets();
     if(ui.showAssetForm){const f=$('#assetForm');if(f)f.scrollIntoView({behavior:'smooth',block:'start'});}
   });
@@ -352,18 +370,19 @@ function renderAssets(){
       if(amt===''||Number(amt)<0){errEl.textContent='请填写正确金额';errEl.classList.remove('hidden');return;}
       const cents=Math.round(parseFloat(amt||'0')*100);
       const row={name,category:d.get('category'),kind:d.get('kind'),liquidity:d.get('kind')==='asset'?d.get('liquidity'):'liquid',amountCents:cents,institution:(d.get('institution')||'').toString().trim(),note:(d.get('note')||'').toString().trim()};
-      if(ed){Object.assign(ed,row);}
-      else state.assets.push({id:newId(),...row});
+      if(ed){Object.assign(ed,row);ed.updatedAt=nextStamp();}
+      else state.assets.push({id:newId(),...row,updatedAt:nextStamp()});
       ui.showAssetForm=false;ui.assetEditing=null;ui.assetDraft=null;
       persist();
     });
   }
   $$('#page-assets [data-asset-edit]').forEach(b=>b.addEventListener('click',()=>{
-    ui.assetEditing=b.dataset.assetEdit;ui.showAssetForm=true;ui.assetDraft=null;renderAssets();
+    ui.assetEditing=b.dataset.assetEdit;ui.showAssetForm=true;ui.assetDraft=null;ui.assetNotice='';renderAssets();
     const f=$('#assetForm');if(f)f.scrollIntoView({behavior:'smooth',block:'start'});
   }));
   $$('#page-assets [data-asset-del]').forEach(b=>b.addEventListener('click',()=>{
     const aid=b.dataset.assetDel;
+    if(ui.assetEditing&&String(ui.assetEditing)===String(aid)){ui.assetNotice='已删除正在编辑的记录，编辑已取消。';ui.assetEditing=null;ui.showAssetForm=false;ui.assetDraft=null;}
     state.assets=state.assets.filter(a=>String(a.id)!==String(aid));
     persist();
   }));
@@ -384,13 +403,14 @@ function filteredFlowList(){
     (!ui.flowCat||tx.category===ui.flowCat)&&
     (!ui.flowAcct||txAccountLabel(tx).includes(ui.flowAcct))&&
     (!kw||(tx.note||'').includes(kw)||tx.category.includes(kw)||txAccountLabel(tx).includes(kw))
-  ).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||String(b.id).localeCompare(String(a.id)));
+  ).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(Number(b.seq)||0)-(Number(a.seq)||0));
   return {monthTxs,list};
 }
 function renderFlowList(){
   const {monthTxs,list}=filteredFlowList();
   const el=$('#flowListWrap');
   if(!el)return;
+  const csvBtn=$('#flowCsv');if(csvBtn)csvBtn.disabled=list.length===0;
   el.innerHTML=`<div class="list-card">${list.length===0?`<p class="empty">${monthTxs.length===0?'这个月还没有流水':'没有符合条件的流水，换个关键词试试'}</p>`:list.map(tx=>txRowHTML(tx,true)).join('')}</div>
   <p class="dim" style="font-size:12px;text-align:right;margin-top:8px">${list.length} 笔</p>`;
   bindTxRowActions(el);
@@ -400,21 +420,29 @@ function bindTxRowActions(root){
   $$('[data-tx-del]',root).forEach(b=>b.addEventListener('click',()=>{
     const t=state.transactions.find(x=>String(x.id)===String(b.dataset.txDel));
     if(t)applyTx(t,-1);
+    if(ui.txEditing&&String(ui.txEditing)===String(b.dataset.txDel)){ui.txNotice='已删除正在编辑的流水，编辑已取消。';ui.txEditing=null;ui.txDraft=null;}
     state.transactions=state.transactions.filter(x=>String(x.id)!==String(b.dataset.txDel));
     persist();
   }));
 }
 function txFormHTML(){
   const ed=ui.txEditing?state.transactions.find(x=>String(x.id)===String(ui.txEditing)):null;
-  const type=ed?ed.type:ui.txType;
+  // ui.txType is the authoritative form type: startEditTx sets it to the
+  // record's type, and the type buttons update it before rebuilding, so
+  // switching type works in edit mode too (M3).
+  const type=ui.txType;
   const cats=type==='income'?INC_CATS:EXP_CATS;
-  const cat=ed?(ed.category==='内部转账'?'餐饮':ed.category):ui.txCategory;
   const td=ui.txDraft||{};
-  const amount=ed?(ed.amountCents/100).toFixed(2):(td.amount??'');
-  const date=ed?ed.date:(td.date??(ui.flowMonth===monthNow()?todayStr():`${ui.flowMonth}-01`));
-  const note=ed?ed.note:(td.note??'');
-  const assetId=ed?ed.accountId:'';
-  const toId=ed?ed.toAccountId:'';
+  const useDraft=td.type===type;
+  const cat=useDraft&&td.category&&cats.includes(td.category)?td.category:(ed&&type===ed.type?(ed.category==='内部转账'?'餐饮':ed.category):ui.txCategory);
+  const amount=useDraft&&td.amount!==undefined?td.amount:(ed?(ed.amountCents/100).toFixed(2):(td.amount??''));
+  const date=useDraft&&td.date!==undefined?td.date:(ed?ed.date:(td.date??(ui.flowMonth===monthNow()?todayStr():`${ui.flowMonth}-01`)));
+  const note=useDraft&&td.note!==undefined?td.note:(ed?ed.note:(td.note??''));
+  // Draft (captured from the live form, incl. quick-parse results) wins over
+  // the edited record when it was captured for this type, so a type switch
+  // keeps the account/category the user already picked (S6).
+  const assetId=useDraft&&'assetId' in td?td.assetId:(ed&&type===ed.type?ed.accountId:'');
+  const toId=useDraft&&'toAccountId' in td?td.toAccountId:(ed&&type===ed.type?ed.toAccountId:'');
   const opts=(withBalance,liabMark)=>state.assets.map(a=>`<option value="${a.id}" ${String(a.id)===String(withBalance)?'selected':''}>${esc(assetLabel(a,state.assets))}${a.kind==='liability'?liabMark:''} · ${yuan(a.amountCents)}</option>`).join('');
   const assetOpts=state.assets.filter(a=>a.kind==='asset').map(a=>`<option value="${a.id}" ${String(a.id)===String(assetId)?'selected':''}>${esc(assetLabel(a,state.assets))} · ${yuan(a.amountCents)}</option>`).join('')
     +state.assets.filter(a=>a.kind==='liability').map(a=>`<option value="${a.id}" ${String(a.id)===String(assetId)?'selected':''}>${esc(assetLabel(a,state.assets))}（负债）· ${yuan(a.amountCents)}</option>`).join('');
@@ -482,24 +510,43 @@ function syncTxForm(){
 function bindTxForm(){
   const f=$('#txForm');if(!f)return;
   const showPreview=syncTxForm();
+  const syncDraft=()=>{
+    const cur=$('#txForm');if(!cur)return;
+    const curType=cur.elements.type.value;
+    ui.txDraft={type:curType,amount:cur.elements.amount.value,date:cur.elements.date.value,note:cur.elements.note.value,
+      category:curType==='transfer'?'内部转账':(cur.elements.category?cur.elements.category.value:''),
+      assetId:curType==='transfer'?(cur.elements.account?cur.elements.account.value:''):(cur.elements.accountSingle?cur.elements.accountSingle.value:''),
+      toAccountId:curType==='transfer'?(cur.elements.toAccount?cur.elements.toAccount.value:''):''};
+  };
   $$('#txTypePills button').forEach(b=>b.addEventListener('click',()=>{
-    ui.txDraft={amount:f.elements.amount.value,date:f.elements.date.value,note:f.elements.note.value};
-    const t=b.dataset.ttype;f.elements.type.value=t;
+    const t=b.dataset.ttype;
+    const curType=f.elements.type.value;
+    const capturedCat=curType==='transfer'?null:(f.elements.category?f.elements.category.value:'');
+    const capturedAsset=curType==='transfer'?(f.elements.account?f.elements.account.value:''):(f.elements.accountSingle?f.elements.accountSingle.value:'');
+    const capturedTo=curType==='transfer'?(f.elements.toAccount?f.elements.toAccount.value:''):'';
     ui.txType=t;
-    if(t!=='transfer')ui.txCategory=t==='income'?'工资':'餐饮';
-    renderFlow(); // rebuild form with correct chips/selects, preserving nothing typed — matches original (type switch resets category)
+    // Keep the picked account(s) across the switch; keep the category only
+    // if it belongs to the new type, otherwise fall back to the default.
+    if(t!=='transfer'){
+      const newCats=t==='income'?INC_CATS:EXP_CATS;
+      ui.txCategory=capturedCat&&newCats.includes(capturedCat)?capturedCat:(t==='income'?'工资':'餐饮');
+    }
+    ui.txDraft={type:t,amount:f.elements.amount.value,date:f.elements.date.value,note:f.elements.note.value,
+      category:t==='transfer'?'内部转账':ui.txCategory,assetId:capturedAsset,toAccountId:capturedTo};
+    renderFlow(); // rebuild form for the new type, preserving amount/date/note/account/category above
     const nf=$('#txForm');if(nf)nf.scrollIntoView({behavior:'smooth',block:'start'});
   }));
   $$('#txCatChips button').forEach(b=>b.addEventListener('click',()=>{
-    f.elements.category.value=b.dataset.cat;
+    f.elements.category.value=b.dataset.cat;ui.txCategory=b.dataset.cat;syncDraft();
     $$('#txCatChips button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
   }));
-  ['amount','date'].forEach(n=>{if(f.elements[n])f.elements[n].addEventListener('input',showPreview);});
-  if(f.elements.account)f.elements.account.addEventListener('change',showPreview);
-  if(f.elements.toAccount)f.elements.toAccount.addEventListener('change',showPreview);
-  if(f.elements.accountSingle)f.elements.accountSingle.addEventListener('change',showPreview);
+  ['amount','date'].forEach(n=>{if(f.elements[n])f.elements[n].addEventListener('input',()=>{syncDraft();showPreview();});});
+  if(f.elements.note)f.elements.note.addEventListener('input',syncDraft);
+  if(f.elements.account)f.elements.account.addEventListener('change',()=>{syncDraft();showPreview();});
+  if(f.elements.toAccount)f.elements.toAccount.addEventListener('change',()=>{syncDraft();showPreview();});
+  if(f.elements.accountSingle)f.elements.accountSingle.addEventListener('change',()=>{syncDraft();showPreview();});
   const cancel=$('#txCancelEdit');
-  if(cancel)cancel.addEventListener('click',()=>{ui.txEditing=null;ui.txDraft=null;renderFlow();});
+  if(cancel)cancel.addEventListener('click',()=>{ui.txEditing=null;ui.txDraft=null;ui.txNotice='';renderFlow();});
   f.addEventListener('submit',e=>{
     e.preventDefault();
     const d=new FormData(f),errEl=$('#txErr');
@@ -519,10 +566,10 @@ function bindTxForm(){
       if(type==='transfer'){const fr=account(assetId),to=account(toId);return `${fr?assetLabel(fr,state.assets):''} → ${to?assetLabel(to,state.assets):''}`;}
       const a=account(assetId);return a?assetLabel(a,state.assets):(d.get('account')||'');
     };
-    const row={id:old?old.id:newId(),type,amountCents:cents,category:type==='transfer'?'内部转账':d.get('category'),date:d.get('date'),note:(d.get('note')||'').toString().trim(),account:labelAcc(),accountId:assetId?String(assetId):'',toAccountId:toId?String(toId):''};
+    const row={id:old?old.id:newId(),type,amountCents:cents,category:type==='transfer'?'内部转账':d.get('category'),date:d.get('date'),note:(d.get('note')||'').toString().trim(),account:labelAcc(),accountId:assetId?String(assetId):'',toAccountId:toId?String(toId):'',seq:old?old.seq:nextTxSeq()};
     if(old)Object.assign(old,row);else state.transactions.push(row);
     applyTx(row,1);
-    ui.txEditing=null;ui.txDraft=null;
+    ui.txEditing=null;ui.txDraft=null;ui.txNotice='';
     persist();
     const qi=$('#quickInput');if(qi)qi.value='';
     const qr=$('#quickResult');if(qr)qr.textContent='';
@@ -530,7 +577,7 @@ function bindTxForm(){
 }
 function startEditTx(idv){
   const tx=state.transactions.find(x=>String(x.id)===String(idv));if(!tx)return;
-  ui.txEditing=tx.id;ui.txType=tx.type;ui.txCategory=tx.category;ui.txDraft=null;
+  ui.txEditing=tx.id;ui.txType=tx.type;ui.txCategory=tx.category;ui.txDraft=null;ui.txNotice='';
   renderFlow();
   const f=$('#txForm');if(f)f.scrollIntoView({behavior:'smooth',block:'start'});
 }
@@ -542,9 +589,16 @@ function renderFlow(){
   const expEntries=[...expByCat.entries()].sort((a,b)=>b[1]-a[1]);
   const maxExp=expEntries[0]?expEntries[0][1]:1;
   const budgetByCat=new Map(state.budgets.map(b=>[b.category,b]));
-  const accountNames=[...new Set(state.transactions.map(t=>txAccountLabel(t)).filter(Boolean))];
+  const accountNames=[...new Set(state.transactions.flatMap(t=>{
+    const names=[];const a=account(t.accountId);if(a)names.push(a.name);
+    if(t.type==='transfer'){const b=account(t.toAccountId);if(b)names.push(b.name);}
+    else if(!a&&t.account)names.push(t.account);
+    return names;
+  }).filter(Boolean))];
   const allCats=[...new Set(state.transactions.map(t=>t.category))];
   const nextDisabled=ui.flowMonth>=monthNow();
+  const txNotice=ui.txNotice;ui.txNotice='';
+  const csvDisabled=filteredFlowList().list.length===0;
   $('#page-flow').innerHTML=`
   <div class="stack">
     <section class="card card-sm">
@@ -564,6 +618,7 @@ function renderFlow(){
         ${prev.income===0&&prev.expense===0?'<span>上月没有记录可对比</span>':''}
       </div>
     </section>
+    ${txNotice?`<p class="accent-text" style="font-size:13px;padding:0 4px">${esc(txNotice)}</p>`:''}
     ${txFormHTML()}
     ${expEntries.length>0?`<section class="card card-sm">
       <h3>${ymLabel(ui.flowMonth)}支出构成</h3>
@@ -574,7 +629,7 @@ function renderFlow(){
       <div class="two">
         <select id="flowCatFilter" aria-label="按分类筛选"><option value="">全部分类</option>${allCats.map(c=>`<option ${c===ui.flowCat?'selected':''}>${c}</option>`).join('')}</select>
         <select id="flowAcctFilter" aria-label="按账户筛选"><option value="">全部账户</option>${accountNames.map(c=>`<option ${c===ui.flowAcct?'selected':''}>${esc(c)}</option>`).join('')}</select>
-        <button class="btn-accent" id="flowCsv" aria-label="导出当前列表为 CSV">导出 CSV</button>
+        <button class="btn-accent" id="flowCsv" ${csvDisabled?'disabled':''} aria-label="导出当前列表为 CSV">导出 CSV</button>
       </div>
       <div class="filter-row" role="group" aria-label="流水筛选">
         ${[['all','全部'],['income','收入'],['expense','支出'],['transfer','转账']].map(([k,l])=>`<button type="button" class="pill-btn" data-ffilter="${k}" aria-pressed="${ui.flowFilter===k}" aria-label="筛选${l}">${l}</button>`).join('')}
@@ -652,7 +707,7 @@ function renderRisk(){
         </div>
       </form>
       <div class="stack-sm" style="margin-top:12px">
-        ${state.alerts.length===0?'<p class="dim" style="font-size:13px;padding:0 4px">暂无预警记录。</p>':state.alerts.map(a=>`<div class="alert-row ${a.status==='resolved'?'resolved':''}">
+        ${state.alerts.length===0?'<p class="dim" style="font-size:13px;padding:0 4px">暂无预警记录。</p>':[...state.alerts].sort((a,b)=>(Number(b.updatedAt)||0)-(Number(a.updatedAt)||0)).map(a=>`<div class="alert-row ${a.status==='resolved'?'resolved':''}">
           <span class="${levelBadge(a.level)}">${levelText(a.level)}</span>
           <div class="main"><p class="title">${esc(a.title)}</p>${a.detail?`<p class="detail">${esc(a.detail)}</p>`:''}<p class="date">${esc((a.createdAt||'').slice(0,10))}</p></div>
           <button class="link-btn" data-alert-resolve="${a.id}" aria-label="${a.status==='open'?'处理':'重开'}预警 ${esc(a.title)}">${a.status==='open'?'标已处理':'重新打开'}</button>
@@ -669,7 +724,7 @@ function renderRisk(){
         <button type="submit" aria-label="添加账号">添加</button>
       </form>
       <div class="stack-sm" style="margin-top:12px">
-        ${state.security.length===0?'<p class="dim" style="font-size:13px">暂无账号记录，先添加你最常用的支付和银行账号。</p>':state.security.map(s=>`<div class="sec-row">
+        ${state.security.length===0?'<p class="dim" style="font-size:13px">暂无账号记录，先添加你最常用的支付和银行账号。</p>':[...state.security].sort((a,b)=>(Number(b.updatedAt)||0)-(Number(a.updatedAt)||0)).map(s=>`<div class="sec-row">
           <div class="top"><p class="name">${esc(s.name)} <span class="dim">${esc(s.category)}</span></p><span class="badge ${s.status}">${statusLabel[s.status]||s.status}</span><button class="x-btn" data-sec-del="${s.id}" aria-label="删除账号 ${esc(s.name)}">×</button></div>
           <div class="pills small" style="flex-wrap:wrap">
             ${[['safe','安全'],['warning','需关注'],['danger','危险']].map(([st,lbl])=>`<button type="button" data-sec-status="${s.id}:${st}" aria-pressed="${s.status===st}" aria-label="将 ${esc(s.name)} 设为${lbl}">${lbl}</button>`).join('')}
@@ -689,14 +744,17 @@ function renderRisk(){
       <button class="btn-accent full" id="saveSettingsBtn" aria-label="保存风控参数" style="margin-top:12px">保存参数</button>
     </section>
   </div>`;
-  if(!ui.settingsInit){
-    $('#setBudget').value=state.settings.monthlyBudgetCents?String(state.settings.monthlyBudgetCents/100):'';
-    $('#setEmg').value=String(state.settings.emergencyMonths);
+  // Unsaved typed values live in ui.settingsDraft and survive every
+  // re-render; they are only seeded from saved settings on first render
+  // (or after an import resets settingsInit) — S1.
+  if(!ui.settingsInit||!ui.settingsDraft){
+    ui.settingsDraft={budget:state.settings.monthlyBudgetCents?String(state.settings.monthlyBudgetCents/100):'',emg:String(state.settings.emergencyMonths)};
     ui.settingsInit=true;
-  }else{
-    if(document.activeElement!==$('#setBudget'))$('#setBudget').value=state.settings.monthlyBudgetCents?String(state.settings.monthlyBudgetCents/100):'';
-    if(document.activeElement!==$('#setEmg'))$('#setEmg').value=String(state.settings.emergencyMonths);
   }
+  $('#setBudget').value=ui.settingsDraft.budget;
+  $('#setEmg').value=ui.settingsDraft.emg;
+  $('#setBudget').addEventListener('input',e=>{ui.settingsDraft.budget=e.target.value;});
+  $('#setEmg').addEventListener('input',e=>{ui.settingsDraft.emg=e.target.value;});
   if(ui.riskMsg)$('#riskMsg').classList.remove('hidden');
   $$('#alertLevelPills button').forEach(b=>b.addEventListener('click',()=>{
     $('#alertForm').elements.level.value=b.dataset.level;
@@ -706,30 +764,33 @@ function renderRisk(){
     e.preventDefault();
     const d=new FormData(e.currentTarget),title=(d.get('title')||'').toString().trim();
     if(!title){ui.riskMsg='请填写预警标题';renderRisk();return;}
-    state.alerts.push({id:newId(),title,level:d.get('level')||'medium',detail:(d.get('detail')||'').toString().trim(),status:'open',createdAt:todayStr()});
+    state.alerts.push({id:newId(),title,level:d.get('level')||'medium',detail:(d.get('detail')||'').toString().trim(),status:'open',createdAt:todayStr(),updatedAt:nextStamp()});
     ui.riskMsg='';persist();
   });
   $$('#page-risk [data-alert-resolve]').forEach(b=>b.addEventListener('click',()=>{
     const a=state.alerts.find(x=>String(x.id)===String(b.dataset.alertResolve));if(!a)return;
-    a.status=a.status==='open'?'resolved':'open';persist();
+    a.status=a.status==='open'?'resolved':'open';a.updatedAt=nextStamp();persist();
   }));
   $$('#page-risk [data-alert-del]').forEach(b=>b.addEventListener('click',()=>{state.alerts=state.alerts.filter(x=>String(x.id)!==String(b.dataset.alertDel));persist();}));
   $('#secForm').addEventListener('submit',e=>{
     e.preventDefault();
     const d=new FormData(e.currentTarget),name=(d.get('name')||'').toString().trim();
     if(!name){ui.riskMsg='请填写账号名称';renderRisk();return;}
-    state.security.push({id:newId(),name,category:d.get('category')||'其他',status:'safe',twoFactor:false,lastChecked:todayStr(),note:''});
+    state.security.push({id:newId(),name,category:d.get('category')||'其他',status:'safe',twoFactor:false,lastChecked:todayStr(),note:'',updatedAt:nextStamp()});
     ui.riskMsg='';persist();
   });
   $$('#page-risk [data-sec-del]').forEach(b=>b.addEventListener('click',()=>{state.security=state.security.filter(x=>String(x.id)!==String(b.dataset.secDel));persist();}));
   $$('#page-risk [data-sec-status]').forEach(b=>b.addEventListener('click',()=>{
     const [idv,st]=b.dataset.secStatus.split(':');
     const s=state.security.find(x=>String(x.id)===String(idv));if(!s)return;
-    s.status=st;s.lastChecked=todayStr();persist();
+    s.status=st;s.lastChecked=todayStr();s.updatedAt=nextStamp();persist();
   }));
   $$('#page-risk [data-sec-2fa]').forEach(b=>b.addEventListener('click',()=>{
-    const s=state.security.find(x=>String(x.id)===String(b.dataset.sec2fa));if(!s)return;
-    s.twoFactor=!s.twoFactor;persist();
+    // dataset key for data-sec-2fa is literally "sec-2fa" (the dash before
+    // the digit is kept), so both dataset.sec2fa and dataset.sec2Fa are
+    // undefined and the toggle was dead (M1). Read the attribute directly.
+    const s=state.security.find(x=>String(x.id)===String(b.getAttribute('data-sec-2fa')));if(!s)return;
+    s.twoFactor=!s.twoFactor;s.updatedAt=nextStamp();persist();
   }));
   $('#saveSettingsBtn').addEventListener('click',()=>{
     const budgetYuan=parseFloat($('#setBudget').value||'0');
@@ -748,6 +809,10 @@ function bindQuickParse(){
     if(!parsed||parsed.error){result.textContent=parsed&&parsed.error?parsed.error:'没识别出来，请换个说法再试一次。';return;}
     ui.txEditing=null;ui.txType=parsed.type;
     ui.txCategory=parsed.type==='transfer'?'内部转账':parsed.category;
+    // Write the parsed values into the draft before switching tabs, so a
+    // later form rebuild (e.g. a type-button press) keeps them (S6).
+    ui.txDraft={type:parsed.type,amount:(parsed.amountCents/100).toFixed(2),date:parsed.date,note:parsed.note,
+      category:parsed.type==='transfer'?'内部转账':parsed.category,assetId:parsed.accountId||'',toAccountId:parsed.toAccountId||''};
     setTab('flow');
     const f=$('#txForm');if(!f)return;
     f.elements.type.value=parsed.type;
@@ -790,7 +855,7 @@ $('#importFile').addEventListener('change',async e=>{
     if(!confirm('导入将替换当前浏览器中的财务数据，是否继续？'))return;
     state=normalizeState(v);
     ui.flowMonth=state.settings.selectedMonth||monthNow();
-    ui.settingsInit=false;ui.txEditing=null;ui.assetEditing=null;
+    ui.settingsInit=false;ui.settingsDraft=null;ui.txEditing=null;ui.assetEditing=null;
     persist();
     $('#backupMessage').textContent='备份已导入。';
   }catch(err){$('#backupMessage').textContent='无法导入：文件格式不正确。';}
