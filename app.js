@@ -74,23 +74,34 @@ function applyTx(t,dir){const a=account(t.accountId);if(a)a.amountCents+=effectO
 // Fund NAV sync (ratio method, same as the original space's daily sync):
 // new balance = old balance x new NAV / last NAV. No transaction is
 // created: floating P&L is not income/expense. No share count is needed.
-// The NAV comes from the fund company's public estimate feed via JSONP
-// (a plain fetch would hit CORS on a static page). Only the fund code
-// travels in the request URL; no personal data leaves the device.
+// The NAV comes from Eastmoney's public pingzhongdata script, which the
+// page loads as a <script> (a plain fetch would hit CORS on a static
+// page). The script defines Data_netWorthTrend; its last element is the
+// latest NAV. Only the fund code travels in the request URL; no personal
+// data leaves the device.
 function fundCodeOf(a){return (a&&a.fundCode||'').trim()||'008163';}
 function fmtNav(n){return Number(n).toFixed(4);}
 let fundNavInFlight=false;
 function fetchFundNav(code){
   return new Promise((resolve,reject)=>{
     let done=false;
-    const prev=window.jsonpgz;
-    const cleanup=()=>{if(script.parentNode)script.parentNode.removeChild(script);window.jsonpgz=prev;};
-    const finish=(fn,arg)=>{if(done)return;done=true;clearTimeout(timer);cleanup();fn(arg);};
     const script=document.createElement('script');
-    script.src=`https://fundgz.1234567.com.cn/js/${encodeURIComponent(code)}.js?rt=${Date.now()}`;
-    script.onerror=()=>finish(reject,new Error('nav fetch failed'));
+    const cleanup=()=>{if(script.parentNode)script.parentNode.removeChild(script);};
+    const finish=(fn,arg)=>{if(done)return;done=true;clearTimeout(timer);cleanup();fn(arg);};
     const timer=setTimeout(()=>finish(reject,new Error('nav fetch timeout')),10000);
-    window.jsonpgz=data=>finish(resolve,data);
+    script.onerror=()=>finish(reject,new Error('nav fetch failed'));
+    script.onload=()=>{
+      try{
+        const trend=window.Data_netWorthTrend;
+        const last=Array.isArray(trend)&&trend.length?trend[trend.length-1]:null;
+        const nav=last?parseFloat(last.y):NaN;
+        const ms=last?Number(last.x):NaN;
+        if(!isFinite(nav)||nav<=0||!isFinite(ms))throw new Error('bad nav payload');
+        const jzrq=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(ms));
+        finish(resolve,{dwjz:String(nav),jzrq});
+      }catch(e){finish(reject,e);}
+    };
+    script.src=`https://fund.eastmoney.com/pingzhongdata/${encodeURIComponent(code)}.js?v=${Date.now()}`;
     (document.head||document.documentElement).appendChild(script);
   });
 }
