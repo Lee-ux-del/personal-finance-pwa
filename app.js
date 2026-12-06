@@ -1010,29 +1010,52 @@ function fileToOcrCanvas(file){
 // Parse OCR text from a payment/bill screenshot into a quick-parse result.
 // OCR text is noisy (spaced-out characters, ¥ read as #, 花呗 read as 花吼),
 // so matching works on space-stripped text with fuzzy account keywords.
+function binarizeCanvas(src){
+  // Bill-detail pages use a huge bold amount that Tesseract can skip entirely
+  // on the colour original; a thresholded black-on-white copy recovers it
+  // (verified on a real Alipay bill screenshot). Polarity flips for dark
+  // screenshots so text stays black on white.
+  const c=document.createElement('canvas');c.width=src.width;c.height=src.height;
+  const ctx=c.getContext('2d');ctx.drawImage(src,0,0);
+  const id=ctx.getImageData(0,0,c.width,c.height),d=id.data;
+  const g=new Uint8Array(d.length/4);let sum=0;
+  for(let i=0,j=0;i<d.length;i+=4,j++){const v=0.299*d[i]+0.587*d[i+1]+0.114*d[i+2];g[j]=v;sum+=v;}
+  const darkBg=(sum/g.length)<128;
+  for(let i=0,j=0;i<d.length;i+=4,j++){let v=g[j]<160?0:255;if(darkBg)v=255-v;d[i]=d[i+1]=d[i+2]=v;d[i+3]=255;}
+  ctx.putImageData(id,0,0);return c;
+}
 function parseOcrText(raw,assets){
-  const lines=String(raw||'').split('\n').map(s=>s.trim()).filter(Boolean);
-  const compact=String(raw||'').replace(/[　\s]+/g,'')
-    .replace(/[０-９]/g,c=>String('０１２３４５６７８９'.indexOf(c)));
+  const norm=String(raw||'').replace(/手工[馏馋]/g,'手工馍');
+  const lines=norm.split('\n').map(s=>s.trim()).filter(Boolean);
+  const compact=norm.replace(/[　\s]+/g,'')
+    .replace(/[０-９]/g,c=>String('０１２３４５６７８９'.indexOf(c)))
+    .replace(/手工[馏馋]/g,'手工馍');
   let date=localISODate(0);
-  const dm=compact.match(/(\d{4})年(\d{1,2})月(\d{1,2})[日号]?/);
+  const dm0=compact.match(/(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  if(dm0)date=`${dm0[1]}-${String(+dm0[2]).padStart(2,'0')}-${String(+dm0[3]).padStart(2,'0')}`;
+  const dm=!dm0&&compact.match(/(\d{4})年(\d{1,2})月(\d{1,2})[日号]?/);
   if(dm)date=`${dm[1]}-${String(+dm[2]).padStart(2,'0')}-${String(+dm[3]).padStart(2,'0')}`;
   else{const dm2=compact.match(/(\d{1,2})月(\d{1,2})[日号]/);if(dm2)date=`${new Date().getFullYear()}-${String(+dm2[1]).padStart(2,'0')}-${String(+dm2[2]).padStart(2,'0')}`;}
   let amount=null;
   const sym=compact.match(/[#¥￥]\s*(-?[\d,]+(?:\.\d{1,2})?)/);
   if(sym)amount=Math.abs(Number(sym[1].replace(/,/g,'')));
   if(!(amount>0)){
-    const stripped=compact.replace(/(\d{4})年(\d{1,2})月(\d{1,2})[日号]?/g,'').replace(/\d{1,2}:\d{2}(:\d{2})?/g,'');
+    const stripped=compact.replace(/(\d{4})年(\d{1,2})月(\d{1,2})[日号]?/g,'').replace(/\d{4}[-/.]\d{1,2}[-/.]\d{1,2}/g,'').replace(/\d{1,2}:\d{2}(:\d{2})?/g,'');
     const decs=[...stripped.matchAll(/(\d+\.\d{1,2})/g)].map(m=>Number(m[1])).filter(n=>n>0);
     if(decs.length)amount=Math.max(...decs);
   }
   if(!(amount>0))return {error:'截图里没认出金额，请换一张更清楚的截图再试。'};
   const grab=re=>{for(const ln of lines){const m=ln.replace(/\s+/g,'').match(re);if(m)return m[1];}return '';};
-  const merchant=grab(/(?:收款方|收款人|商家|商户|对方|收款)[：:︰]?\s*(.+)/);
-  const remark=grab(/(?:备注|附言|说明|摘要)[：:︰]?\s*(.+)/);
-  const note=(remark||merchant||'').replace(/[#¥￥\d.,，、]/g,'').trim().slice(0,40);
-  const isExpense=/支付成功|付款成功|已支付|支付方式|支出|扣款|消费/.test(compact);
-  const isIncome=!isExpense&&/到账|收到|退款|入账|收款成功/.test(compact);
+  const merchant=grab(/(?:收款方|收款人|商家|商户|对方|收款)[：:︰]?\s*(.+)/).replace(/^(全称|名称)/,'');
+  const remarkRaw=grab(/(?:备注|附言|说明|摘要)[：:︰]?\s*(.+)/);
+  const remark=/收钱码/.test(remarkRaw)?'':remarkRaw;
+  // Bill-detail pages put the merchant name as a standalone title line under
+  // the header (e.g. 山西手工馍）; prefer it as the note over generic text.
+  const titleLine=lines.map(ln=>ln.replace(/\s+/g,'').replace(/手工[馏馋]/g,'手工馍')).find(ln=>ln.length>=2&&ln.length<=16&&!/账单|支付|交易|方式|说明|奖励|分类|标签|备注|管理|联系|查看|使用|计入|更多|全部|成功|时间/.test(ln)&&/[\u4e00-\u9fa5]/.test(ln));
+  const cleanNote=s=>String(s||'').replace(/[#¥￥\d.,，、*]/g,'').replace(/（个人）/g,'').replace(/[〉>]/g,'').trim().slice(0,40);
+  const note=cleanNote(remark||titleLine||merchant);
+  const isExpense=/支付成功|付款成功|已支付|支付方式|付款方式|交易成功|账单详情|账单分类|收钱码|支付时间|支出|扣款|消费/.test(compact);
+  const isIncome=/退款成功|已退款|退款到账/.test(compact)||(!isExpense&&/到账|收到|入账|收款成功/.test(compact));
   const fuzzy=[[/花[呗贝吼]/,'花呗'],[/余额宝|余额室/,'余额宝'],[/微信|徽信/,'微信'],[/支付宝|支付室/,'支付宝'],[/储蓄卡/,'储蓄卡'],[/信用卡/,'信用卡'],[/现金/,'现金']];
   let acctWord='';
   for(const [re,word] of fuzzy){if(re.test(compact)){acctWord=word;break;}}
@@ -1049,6 +1072,9 @@ function parseOcrText(raw,assets){
     parsed=parseQuickSentence(words,assets);
   }
   if(!parsed||parsed.error||!(parsed.amountCents>0))return {error:'截图里没认出金额，请换一张更清楚的截图再试。'};
+  const catRaw=grab(/账单分类[：:︰]?\s*(.+)/);
+  const catHit=[[/餐饮|美食/,'餐饮'],[/交通|出行|打车|地铁|公交|高铁/,'交通'],[/购物|服饰|超市|日用|商场/,'购物'],[/房租|住房|租金/,'房租'],[/通讯|话费|宽带|网费|流量/,'通讯'],[/医疗|医药|医院|药房/,'医疗'],[/学习|教育|图书|课程/,'学习'],[/娱乐|电影|游戏/,'娱乐']].find(([re])=>re.test(catRaw));
+  if(catHit&&parsed.type!=='transfer')parsed.category=catHit[1];
   parsed.date=date;
   parsed.note=(note||'截图识别').slice(0,120);
   if(parsed.type!=='transfer')parsed.type=isIncome?'income':'expense';
@@ -1071,9 +1097,34 @@ function bindOcr(){
         if(!ocrWarmed)result.textContent='首次加载离线识别引擎，稍等一下…';
       });
       const canvas=await fileToOcrCanvas(file);
-      const {data:{text}}=await worker.recognize(canvas);
       ocrWarmed=true;
-      const parsed=parseOcrText(text,state.assets);
+      // OCR on this kind of screenshot is flaky pass-to-pass (the big bold
+      // amount line sometimes vanishes entirely), so retry with different
+      // segmentation modes and a binarized copy until a pass parses, then
+      // fall back to parsing all passes joined. Pass 1 alone handles the
+      // common payment-success screenshots; later passes only run when
+      // the earlier ones found no amount.
+      const recognizeWith=async(c,psm)=>{
+        if(psm)await worker.setParameters({tessedit_pageseg_mode:psm});
+        const {data:{text:t}}=await worker.recognize(c);
+        return t;
+      };
+      const texts=[];
+      let parsed=null;
+      const passes=[
+        ()=>recognizeWith(canvas,null),
+        ()=>recognizeWith(canvas,'11'),
+        ()=>recognizeWith(binarizeCanvas(canvas),'3'),
+      ];
+      for(let i=0;i<passes.length;i++){
+        if(i>0)result.textContent=`第${i+1}遍识别…`;
+        const t=await passes[i]();
+        texts.push(t);
+        const p=parseOcrText(t,state.assets);
+        if(!p.error){parsed=p;break;}
+      }
+      if(!parsed)parsed=parseOcrText(texts.join('\n'),state.assets);
+      try{await worker.setParameters({tessedit_pageseg_mode:'3'});}catch(e){}
       if(parsed.error){result.textContent=parsed.error;return;}
       if(parsed.type==='transfer'&&(!parsed.accountId||!parsed.toAccountId||parsed.accountId===parsed.toAccountId)){
         fillTxForm(parsed);
