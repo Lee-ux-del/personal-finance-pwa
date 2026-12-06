@@ -49,7 +49,7 @@ function normalizeState(v){
 }
 function loadState(){try{const raw=localStorage.getItem(STORE_KEY);if(raw){const v=JSON.parse(raw);if(v&&typeof v==='object')return normalizeState(v);}}catch(e){}return emptyState();}
 let state=loadState();
-let ui={tab:'overview',tabScroll:{},txDraft:null,assetDraft:null,flowMonth:state.settings.selectedMonth||monthNow(),flowFilter:'all',flowKeyword:'',flowCat:'',flowAcct:'',txEditing:null,assetEditing:null,showAssetForm:false,showTxForm:false,txType:'expense',txCategory:'餐饮',riskMsg:'',settingsInit:false,settingsDraft:null,assetNotice:'',txNotice:'',fundMsg:null,fundSyncing:null};
+let ui={tab:'overview',txDraft:null,assetDraft:null,flowMonth:state.settings.selectedMonth||monthNow(),flowFilter:'all',flowKeyword:'',flowCat:'',flowAcct:'',txEditing:null,assetEditing:null,showAssetForm:false,showTxForm:false,txType:'expense',txCategory:'餐饮',riskMsg:'',settingsInit:false,settingsDraft:null,assetNotice:'',txNotice:'',fundMsg:null,fundSyncing:null};
 let stampCounter=Date.now();
 function nextStamp(){const n=Date.now();stampCounter=Math.max(n,stampCounter+1);return stampCounter;}
 function nextTxSeq(){let m=0;for(const t of state.transactions)m=Math.max(m,Number(t.seq)||0);return m+1;}
@@ -212,15 +212,11 @@ let amount=null,amountRaw='';const arabicUnit=text.match(/(\d+(?:\.\d+)?)\s*(?:�
 const catRules=[['交通',['地铁','公交','高铁','火车','打车','出租车','单车','哈啰','加油','停车','机票']],['餐饮',['买烟','馍','午饭','晚饭','早饭','早餐','吃饭','外卖','奶茶','咖啡','零食','水果','饮料','矿泉水','买水','烟']],['购物',['衣服','裤子','鞋','淘宝','拼多多','京东','日用品','抽纸','修鞋']],['居住',['房租','水电','物业','民宿','酒店']]];let category=type==='income'?(text.includes('工资')?'工资':'其他收入'):'其他支出';for(const [cat,words] of catRules){if(words.some(w=>text.includes(w))){category=cat;break;}}if(type==='transfer')category='转账';let note=text;if(dateRaw)note=note.replace(dateRaw,'');if(amountRaw)note=note.replace(amountRaw,'');for(const m of mentions)note=note.replace(m.alias,'');note=note.replace(/^(收到|收|花了|付了|付|给了|给)/,'').replace(/^[,，、]+/,'').replace(/[,，、]+$/,'');if(!note)note=type==='transfer'?'内部转账':category;return {date,type,amountCents:Math.round(amount*100),category,accountId,toAccountId,note:note.slice(0,120),error:''};}
 // QUICK-PARSE-END
 
-// Per-tab scroll memory: switching tabs restores the position that tab was
-// last left at; a tab never visited in this session starts at the top.
-// Tapping the already-active tab scrolls it back to the top.
-function setTab(name){
-  if(ui.tab===name){ui.tabScroll[name]=0;window.scrollTo(0,0);return;}
-  ui.tabScroll[ui.tab]=window.scrollY||0;
-  ui.tab=name;render();
-  window.scrollTo(0,ui.tabScroll[name]||0);
-}
+// Same as the original space: switching tabs only changes which tab is
+// shown. No scrolling at all — the browser keeps the current scroll
+// position (clamped to the new tab's height). The tab buttons and the
+// hero/flow entry buttons all call setTab only, like the original.
+function setTab(name){ui.tab=name;render();}
 function renderTabs(){
   const tabs=[['overview','总览'],['assets','资产'],['flow','流水'],['risk','风控']];
   $('#tabNav').innerHTML=tabs.map(([k,label])=>`<button data-tab="${k}" aria-pressed="${ui.tab===k}" aria-label="切换到${label}">${label}</button>`).join('');
@@ -266,7 +262,7 @@ function renderHero(){
       <span class="font-ledger val">${risk.score} 分 ${risk.openAlerts>0?`· ${risk.openAlerts} 条预警待处理`:''} <span class="dim">›</span></span>
     </button>`;
   $$('#hero [data-nw]').forEach(b=>b.addEventListener('click',()=>{state.settings.netMode=b.dataset.nw;persist();}));
-  $('#heroRiskBtn').addEventListener('click',()=>{setTab('risk');window.scrollTo({top:0});});
+  $('#heroRiskBtn').addEventListener('click',()=>setTab('risk'));
 }
 function budgetBarHTML(pct){
   const bg=pct>=90?'var(--danger)':pct>=70?'var(--warn)':'var(--accent)';
@@ -338,7 +334,7 @@ function renderOverview(){
       ${(risk.dangerSecs>0||risk.openAlerts>0)?`<p style="font-size:13px;color:var(--danger);margin-top:8px">⚠ ${risk.dangerSecs>0?`${risk.dangerSecs} 个账号处于危险状态；`:''}${risk.openAlerts>0?`${risk.openAlerts} 条预警未处理`:''}</p>`:''}
     </section>
   </div>`;
-  $('#gotoFlow').addEventListener('click',()=>{setTab('flow');window.scrollTo({top:0});});
+  $('#gotoFlow').addEventListener('click',()=>setTab('flow'));
   const cbForm=$('#catBudgetForm');
   cbForm.addEventListener('submit',e=>{
     e.preventDefault();
