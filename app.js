@@ -1117,7 +1117,7 @@ function render(){
 // instead of balances and transactions. Uncovered the moment the app is
 // foreground again. This is a timing trick, not a platform guarantee:
 // iOS may occasionally snapshot before the veil is applied.
-function setVeil(on){const v=$('#privacyVeil');if(v)v.classList.toggle('on',!!on);}
+function setVeil(on){const v=$('#privacyVeil');if(!v)return;v.classList.toggle('on',!!on);void v.offsetWidth;/* force layout flush so the blank frame is committed before iOS snapshots */}
 document.addEventListener('visibilitychange',()=>setVeil(document.hidden));
 window.addEventListener('pagehide',()=>setVeil(true));
 window.addEventListener('pageshow',()=>setVeil(false));
