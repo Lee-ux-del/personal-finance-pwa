@@ -1112,6 +1112,18 @@ function bindQuickParse(){
 function render(){
   renderHero();renderTabs();renderOverview();renderAssets();renderFlow();renderRisk();
 }
+// Privacy veil: cover the screen with a blank layer the moment the app
+// goes to the background, so the iOS app-switcher snapshot shows blank
+// instead of balances and transactions. Uncovered the moment the app is
+// foreground again. This is a timing trick, not a platform guarantee:
+// iOS may occasionally snapshot before the veil is applied.
+function setVeil(on){const v=$('#privacyVeil');if(v)v.classList.toggle('on',!!on);}
+document.addEventListener('visibilitychange',()=>setVeil(document.hidden));
+window.addEventListener('pagehide',()=>setVeil(true));
+window.addEventListener('pageshow',()=>setVeil(false));
+window.addEventListener('blur',()=>setVeil(true));
+window.addEventListener('focus',()=>setVeil(false));
+if(document.hidden)setVeil(true);
 $('#backupButton').addEventListener('click',()=>$('#backupDialog').showModal());
 $('#exportButton').addEventListener('click',()=>{
   const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),a=document.createElement('a');

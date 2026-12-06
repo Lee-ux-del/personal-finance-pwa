@@ -199,6 +199,8 @@ main{margin-top:16px}
 .btn-icon{border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:12px;padding:10px 12px;display:flex;align-items:center;justify-content:center}
 .btn-icon:disabled{opacity:0.5}
 .btn-icon svg{display:block}
+#privacyVeil{position:fixed;inset:0;z-index:9999;background:var(--bg);display:none}
+#privacyVeil.on{display:block}
 .btn-accent.full,.full{width:100%}
 .edit-banner{display:flex;align-items:center;justify-content:space-between;background:var(--surface2);border-radius:12px;padding:8px 12px;font-size:13px;font-weight:500}
 .edit-banner button{border:0;background:none;color:var(--accent);font-size:13px;flex-shrink:0;margin-left:8px}
