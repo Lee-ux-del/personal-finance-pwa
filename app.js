@@ -1043,6 +1043,11 @@ function parseOcrText(raw,assets){
     const stripped=compact.replace(/(\d{4})年(\d{1,2})月(\d{1,2})[日号]?/g,'').replace(/\d{4}[-/.]\d{1,2}[-/.]\d{1,2}/g,'').replace(/\d{1,2}:\d{2}(:\d{2})?/g,'');
     const decs=[...stripped.matchAll(/(\d+\.\d{1,2})/g)].map(m=>Number(m[1])).filter(n=>n>0);
     if(decs.length)amount=Math.max(...decs);
+    if(!(amount>0)){
+      // Integer amounts with no decimal point, e.g. 收款100元 on a receipt.
+      const yuanInt=stripped.match(/(\d+)\s*(?:元|块)(?!\d)/);
+      if(yuanInt)amount=Number(yuanInt[1]);
+    }
   }
   if(!(amount>0))return {error:'截图里没认出金额，请换一张更清楚的截图再试。'};
   const grab=re=>{for(const ln of lines){const m=ln.replace(/\s+/g,'').match(re);if(m)return m[1];}return '';};
@@ -1055,7 +1060,10 @@ function parseOcrText(raw,assets){
   const cleanNote=s=>String(s||'').replace(/[#¥￥\d.,，、*]/g,'').replace(/（个人）/g,'').replace(/[〉>]/g,'').trim().slice(0,40);
   const note=cleanNote(remark||titleLine||merchant);
   const isExpense=/支付成功|付款成功|已支付|支付方式|付款方式|交易成功|账单详情|账单分类|收钱码|支付时间|支出|扣款|消费/.test(compact);
-  const isIncome=/退款成功|已退款|退款到账/.test(compact)||(!isExpense&&/到账|收到|入账|收款成功/.test(compact));
+  const isRefund=/退款成功|已退款|退款到账/.test(compact);
+  const isReceiptVerb=/收款(?=\d)|收钱(?=\d)|收到款|收款到账/.test(compact);
+  const isExpenseStrong=/支付成功|付款成功|已支付|支付方式|付款方式|支付时间|收钱码/.test(compact);
+  const isIncome=isRefund||(isReceiptVerb&&!isExpenseStrong)||(!isExpense&&/到账|收到|入账|收款成功/.test(compact));
   const fuzzy=[[/花[呗贝吼]/,'花呗'],[/余额宝|余额室/,'余额宝'],[/微信|徽信/,'微信'],[/支付宝|支付室/,'支付宝'],[/储蓄卡/,'储蓄卡'],[/信用卡/,'信用卡'],[/现金/,'现金']];
   let acctWord='';
   for(const [re,word] of fuzzy){if(re.test(compact)){acctWord=word;break;}}
@@ -1167,7 +1175,14 @@ function bindQuickParse(){
   const run=()=>{
     const result=$('#quickResult'),text=input.value.trim();
     if(!text){result.textContent='先写一句话，例如：花呗买烟17元';return;}
-    const parsed=parseQuickSentence(text,state.assets);
+    // 收款/收钱/收入/收了/进账/回款/收+数字 are income verbs that the
+    // shared parser does not list; normalise them to 收到 before parsing.
+    // Skipped when the sentence has an expense verb (付款/支付/买/花了…),
+    // so e.g. 收款码付款 stays an expense. The parser itself lives
+    // between the QUICK-PARSE markers and is never edited in place.
+    const normalized=text.replace(/收款|收钱|收了|进账|回款|收入|收(?=\d)/g,'收到');
+    const parseText=/(付了|付款|支付|买|花了|支出|消费)/.test(text)?text:normalized;
+    const parsed=parseQuickSentence(parseText,state.assets);
     if(!parsed||parsed.error){result.textContent=parsed&&parsed.error?parsed.error:'没识别出来，请换个说法再试一次。';return;}
     if(parsed.type==='transfer'&&(!parsed.accountId||!parsed.toAccountId||parsed.accountId===parsed.toAccountId)){
       fillTxForm(parsed);
