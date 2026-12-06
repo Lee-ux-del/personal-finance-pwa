@@ -902,6 +902,193 @@ function renderRisk(){
     ui.riskMsg='设置已保存';persist();
   });
 }
+// Save a parsed quick entry straight away (no form confirmation), with the
+// same balance linkage as the manual form. Returns the saved row, or 'dup'
+// when the identical entry was just saved (double-tap guard).
+let lastQuickSave=null;
+function saveParsedTx(parsed){
+  const now=Date.now();
+  const key=[parsed.type,parsed.amountCents,parsed.date,parsed.note,parsed.accountId,parsed.toAccountId].join('|');
+  if(lastQuickSave&&lastQuickSave.key===key&&now-lastQuickSave.at<8000)return 'dup';
+  const type=parsed.type;
+  const a=account(parsed.accountId),b=parsed.toAccountId?account(parsed.toAccountId):null;
+  const row={id:newId(),type,amountCents:parsed.amountCents,
+    category:type==='transfer'?'内部转账':parsed.category,
+    date:parsed.date,note:(parsed.note||'').toString().trim().slice(0,120),
+    account:type==='transfer'?(a&&b?`${assetLabel(a,state.assets)} → ${assetLabel(b,state.assets)}`:''):(a?assetLabel(a,state.assets):''),
+    accountId:parsed.accountId?String(parsed.accountId):'',
+    toAccountId:parsed.toAccountId?String(parsed.toAccountId):'',seq:nextTxSeq()};
+  state.transactions.push(row);applyTx(row,1);
+  ui.txEditing=null;ui.txDraft=null;ui.txNotice='';
+  persist();
+  lastQuickSave={key,at:now};
+  return row;
+}
+function quickReceiptText(row){
+  const kind=row.type==='income'?'收入':row.type==='transfer'?'内部转账':'支出';
+  const a=account(row.accountId);
+  const accPart=a?`${assetLabel(a,state.assets)}（余额 ${yuan(a.amountCents)}）`:'未联动账户';
+  const toPart=row.type==='transfer'&&account(row.toAccountId)?` → ${assetLabel(account(row.toAccountId),state.assets)}`:'';
+  return `已记：${kind} ${yuan(row.amountCents)} · ${row.category} · ${accPart}${toPart} · ${row.date}${row.note?` · ${row.note}`:''}。记错了可在流水里点这条修改或删除。`;
+}
+// Fill the manual form with a parsed entry (used only when it cannot be
+// auto-saved, e.g. a transfer missing one side). Same fill as before.
+function fillTxForm(parsed){
+  ui.txEditing=null;ui.txType=parsed.type;
+  ui.txCategory=parsed.type==='transfer'?'内部转账':parsed.category;
+  // Write the parsed values into the draft before switching tabs, so a
+  // later form rebuild (e.g. a type-button press) keeps them (S6).
+  ui.txDraft={type:parsed.type,amount:(parsed.amountCents/100).toFixed(2),date:parsed.date,note:parsed.note,
+    category:parsed.type==='transfer'?'内部转账':parsed.category,assetId:parsed.accountId||'',toAccountId:parsed.toAccountId||''};
+  setTab('flow');
+  const f=$('#txForm');if(!f)return;
+  f.elements.type.value=parsed.type;
+  f.elements.amount.value=(parsed.amountCents/100).toFixed(2);
+  f.elements.date.value=parsed.date;
+  if(parsed.type==='transfer'){
+    f.elements.category.value='转账';
+    f.elements.account.value=parsed.accountId;
+    f.elements.toAccount.value=parsed.toAccountId||'';
+  }else{
+    f.elements.category.value=parsed.category;
+    f.elements.accountSingle.value=parsed.accountId;
+  }
+  f.elements.note.value=parsed.note;
+  syncTxForm();
+  f.scrollIntoView({behavior:'smooth',block:'start'});
+}
+// ---- Offline screenshot OCR (Tesseract.js, runs fully on-device) ----
+// Engine files are vendored under vendor/tesseract/ and loaded lazily on
+// first use, so the first screenshot needs a network connection to fetch
+// them; afterwards the browser cache serves them offline. Screenshots
+// never leave the phone: recognition happens locally, nothing is uploaded.
+let ocrWorkerPromise=null,ocrWarmed=false;
+function loadTesseractScript(){
+  if(window.Tesseract)return Promise.resolve();
+  return new Promise((res,rej)=>{
+    const s=document.createElement('script');
+    s.src='vendor/tesseract/tesseract.min.js';
+    s.onload=res;s.onerror=()=>rej(new Error('engine load failed'));
+    document.head.appendChild(s);
+  });
+}
+async function getOcrWorker(onStatus){
+  if(!ocrWorkerPromise){
+    ocrWorkerPromise=(async()=>{
+      await loadTesseractScript();
+      // Absolute URLs: inside the worker, relative paths resolve against
+      // the worker script's own URL, so page-relative paths would break.
+      const base=new URL('./',location.href).href;
+      return window.Tesseract.createWorker('chi_sim',1,{
+        workerPath:base+'vendor/tesseract/worker.min.js',
+        corePath:base+'vendor/tesseract/tesseract-core.wasm.js',
+        langPath:base+'vendor/tesseract/lang',
+        gzip:true,
+        logger:m=>{if(m.status&&onStatus)onStatus(m);},
+      });
+    })();
+    ocrWorkerPromise.catch(()=>{ocrWorkerPromise=null;});
+  }
+  return ocrWorkerPromise;
+}
+function fileToOcrCanvas(file){
+  return new Promise((res,rej)=>{
+    const url=URL.createObjectURL(file);
+    const img=new Image();
+    img.onload=()=>{
+      const scale=Math.min(1,1400/img.naturalWidth);
+      const c=document.createElement('canvas');
+      c.width=Math.max(1,Math.round(img.naturalWidth*scale));
+      c.height=Math.max(1,Math.round(img.naturalHeight*scale));
+      c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+      URL.revokeObjectURL(url);res(c);
+    };
+    img.onerror=()=>{URL.revokeObjectURL(url);rej(new Error('image failed'));};
+    img.src=url;
+  });
+}
+// Parse OCR text from a payment/bill screenshot into a quick-parse result.
+// OCR text is noisy (spaced-out characters, ¥ read as #, 花呗 read as 花吼),
+// so matching works on space-stripped text with fuzzy account keywords.
+function parseOcrText(raw,assets){
+  const lines=String(raw||'').split('\n').map(s=>s.trim()).filter(Boolean);
+  const compact=String(raw||'').replace(/[　\s]+/g,'')
+    .replace(/[０-９]/g,c=>String('０１２３４５６７８９'.indexOf(c)));
+  let date=localISODate(0);
+  const dm=compact.match(/(\d{4})年(\d{1,2})月(\d{1,2})[日号]?/);
+  if(dm)date=`${dm[1]}-${String(+dm[2]).padStart(2,'0')}-${String(+dm[3]).padStart(2,'0')}`;
+  else{const dm2=compact.match(/(\d{1,2})月(\d{1,2})[日号]/);if(dm2)date=`${new Date().getFullYear()}-${String(+dm2[1]).padStart(2,'0')}-${String(+dm2[2]).padStart(2,'0')}`;}
+  let amount=null;
+  const sym=compact.match(/[#¥￥]\s*(-?[\d,]+(?:\.\d{1,2})?)/);
+  if(sym)amount=Math.abs(Number(sym[1].replace(/,/g,'')));
+  if(!(amount>0)){
+    const stripped=compact.replace(/(\d{4})年(\d{1,2})月(\d{1,2})[日号]?/g,'').replace(/\d{1,2}:\d{2}(:\d{2})?/g,'');
+    const decs=[...stripped.matchAll(/(\d+\.\d{1,2})/g)].map(m=>Number(m[1])).filter(n=>n>0);
+    if(decs.length)amount=Math.max(...decs);
+  }
+  if(!(amount>0))return {error:'截图里没认出金额，请换一张更清楚的截图再试。'};
+  const grab=re=>{for(const ln of lines){const m=ln.replace(/\s+/g,'').match(re);if(m)return m[1];}return '';};
+  const merchant=grab(/(?:收款方|收款人|商家|商户|对方|收款)[：:︰]?\s*(.+)/);
+  const remark=grab(/(?:备注|附言|说明|摘要)[：:︰]?\s*(.+)/);
+  const note=(remark||merchant||'').replace(/[#¥￥\d.,，、]/g,'').trim().slice(0,40);
+  const isExpense=/支付成功|付款成功|已支付|支付方式|支出|扣款|消费/.test(compact);
+  const isIncome=!isExpense&&/到账|收到|退款|入账|收款成功/.test(compact);
+  const fuzzy=[[/花[呗贝吼]/,'花呗'],[/余额宝|余额室/,'余额宝'],[/微信|徽信/,'微信'],[/支付宝|支付室/,'支付宝'],[/储蓄卡/,'储蓄卡'],[/信用卡/,'信用卡'],[/现金/,'现金']];
+  let acctWord='';
+  for(const [re,word] of fuzzy){if(re.test(compact)){acctWord=word;break;}}
+  let parsed;
+  if(/转账|转入|转出|提现/.test(compact)){
+    const mentions=findAccounts(compact,assets);
+    if(mentions.length>=2){
+      const names=mentions.slice(0,2).map(m=>m.asset.name.replace(/（.*?）/g,'').trim());
+      parsed=parseQuickSentence(`转账${amount}元${names[0]}${names[1]}${note}`,assets);
+    }
+  }
+  if(!parsed){
+    const words=[isIncome?'收到':'',`${amount}元`,acctWord,note].filter(Boolean).join(' ');
+    parsed=parseQuickSentence(words,assets);
+  }
+  if(!parsed||parsed.error||!(parsed.amountCents>0))return {error:'截图里没认出金额，请换一张更清楚的截图再试。'};
+  parsed.date=date;
+  parsed.note=(note||'截图识别').slice(0,120);
+  if(parsed.type!=='transfer')parsed.type=isIncome?'income':'expense';
+  return parsed;
+}
+function bindOcr(){
+  const btn=$('#quickOcrBtn'),fileEl=$('#quickOcrFile');
+  if(!btn||!fileEl||btn.dataset.bound)return;
+  btn.dataset.bound='1';
+  btn.addEventListener('click',()=>fileEl.click());
+  fileEl.addEventListener('change',async()=>{
+    const file=fileEl.files&&fileEl.files[0];fileEl.value='';
+    if(!file)return;
+    const result=$('#quickResult'),parseBtn=$('#quickParse');
+    const setBusy=b=>{btn.disabled=b;if(parseBtn)parseBtn.disabled=b;};
+    setBusy(true);
+    try{
+      result.textContent='正在识别截图…';
+      const worker=await getOcrWorker(()=>{
+        if(!ocrWarmed)result.textContent='首次加载离线识别引擎，稍等一下…';
+      });
+      const canvas=await fileToOcrCanvas(file);
+      const {data:{text}}=await worker.recognize(canvas);
+      ocrWarmed=true;
+      const parsed=parseOcrText(text,state.assets);
+      if(parsed.error){result.textContent=parsed.error;return;}
+      if(parsed.type==='transfer'&&(!parsed.accountId||!parsed.toAccountId||parsed.accountId===parsed.toAccountId)){
+        fillTxForm(parsed);
+        result.textContent='截图里转账信息不全，已填到下面表单里，补齐后点保存。';
+        return;
+      }
+      const saved=saveParsedTx(parsed);
+      if(saved==='dup')result.textContent='刚才已记过一笔相同的，未重复记。';
+      else if(saved)result.textContent=quickReceiptText(saved);
+      else result.textContent='没识别出来，请换一张更清楚的截图再试。';
+    }catch(e){
+      result.textContent='识别失败，首次使用需联网下载识别引擎，之后离线可用；请检查网络后重试。';
+    }finally{setBusy(false);}
+  });
+}
 function bindQuickParse(){
   const input=$('#quickInput');if(!input)return;
   const run=()=>{
@@ -909,36 +1096,18 @@ function bindQuickParse(){
     if(!text){result.textContent='先写一句话，例如：花呗买烟17元';return;}
     const parsed=parseQuickSentence(text,state.assets);
     if(!parsed||parsed.error){result.textContent=parsed&&parsed.error?parsed.error:'没识别出来，请换个说法再试一次。';return;}
-    ui.txEditing=null;ui.txType=parsed.type;
-    ui.txCategory=parsed.type==='transfer'?'内部转账':parsed.category;
-    // Write the parsed values into the draft before switching tabs, so a
-    // later form rebuild (e.g. a type-button press) keeps them (S6).
-    ui.txDraft={type:parsed.type,amount:(parsed.amountCents/100).toFixed(2),date:parsed.date,note:parsed.note,
-      category:parsed.type==='transfer'?'内部转账':parsed.category,assetId:parsed.accountId||'',toAccountId:parsed.toAccountId||''};
-    setTab('flow');
-    const f=$('#txForm');if(!f)return;
-    f.elements.type.value=parsed.type;
-    f.elements.amount.value=(parsed.amountCents/100).toFixed(2);
-    f.elements.date.value=parsed.date;
-    if(parsed.type==='transfer'){
-      f.elements.category.value='转账';
-      f.elements.account.value=parsed.accountId;
-      f.elements.toAccount.value=parsed.toAccountId||'';
-    }else{
-      f.elements.category.value=parsed.category;
-      f.elements.accountSingle.value=parsed.accountId;
+    if(parsed.type==='transfer'&&(!parsed.accountId||!parsed.toAccountId||parsed.accountId===parsed.toAccountId)){
+      fillTxForm(parsed);
+      result.textContent='转账信息不全，已填到下面表单里，补齐后点保存。';
+      return;
     }
-    f.elements.note.value=parsed.note;
-    syncTxForm();
-    f.scrollIntoView({behavior:'smooth',block:'start'});
-    const accName=account(parsed.accountId)?assetLabel(account(parsed.accountId),state.assets):'未认出账户，请在表单里选一个';
-    const toName=parsed.toAccountId&&account(parsed.toAccountId)?` → ${assetLabel(account(parsed.toAccountId),state.assets)}`:'';
-    const res=$('#quickResult');
-    if(res)res.textContent=`识别为：${parsed.type==='income'?'收入':parsed.type==='transfer'?'内部转账':'支出'} ${yuan(parsed.amountCents)} · ${parsed.category} · ${accName}${toName} · ${parsed.note}。请在下面表单里核对后点保存。`;
-    const qi=$('#quickInput');if(qi)qi.value=text;
+    const saved=saveParsedTx(parsed);
+    if(saved==='dup'){result.textContent='刚才已记过一笔相同的，未重复记。';return;}
+    if(saved){input.value='';result.textContent=quickReceiptText(saved);}
   };
   $('#quickParse').addEventListener('click',run);
   input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();run();}});
+  bindOcr();
 }
 function render(){
   renderHero();renderTabs();renderOverview();renderAssets();renderFlow();renderRisk();

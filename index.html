@@ -23,7 +23,8 @@
   <header class="hero card-shadow" id="hero"></header>
 
   <div class="quickbar" id="quickBar">
-    <div class="quick-row"><input id="quickInput" inputmode="text" autocomplete="off" enterkeyhint="go" aria-label="一句话记账" placeholder="一句话记账，例如：花呗买烟17元"><button type="button" id="quickParse" class="btn-accent">识别</button></div>
+    <div class="quick-row"><input id="quickInput" inputmode="text" autocomplete="off" enterkeyhint="go" aria-label="一句话记账"><button type="button" id="quickOcrBtn" class="btn-icon" aria-label="截图识别"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M4.5 17.5 10 12l4 4 3.5-3.5 2 2"/></svg></button><button type="button" id="quickParse" class="btn-accent">识别</button></div>
+    <input type="file" id="quickOcrFile" accept="image/*" hidden>
     <p id="quickResult" class="quick-result"></p>
   </div>
 

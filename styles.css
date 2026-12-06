@@ -196,6 +196,9 @@ main{margin-top:16px}
 .chips button[aria-pressed="true"]{background:var(--accent);color:#fff;border-color:transparent}
 .btn-accent{border:0;background:var(--accent);color:#fff;border-radius:12px;padding:10px 16px;font-weight:500;font-size:15px}
 .btn-accent:disabled{opacity:0.5}
+.btn-icon{border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:12px;padding:10px 12px;display:flex;align-items:center;justify-content:center}
+.btn-icon:disabled{opacity:0.5}
+.btn-icon svg{display:block}
 .btn-accent.full,.full{width:100%}
 .edit-banner{display:flex;align-items:center;justify-content:space-between;background:var(--surface2);border-radius:12px;padding:8px 12px;font-size:13px;font-weight:500}
 .edit-banner button{border:0;background:none;color:var(--accent);font-size:13px;flex-shrink:0;margin-left:8px}
