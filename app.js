@@ -1080,17 +1080,13 @@ function parseOcrText(raw,assets){
   if(parsed.type!=='transfer')parsed.type=isIncome?'income':'expense';
   return parsed;
 }
-function bindOcr(){
-  const btn=$('#quickOcrBtn'),fileEl=$('#quickOcrFile');
-  if(!btn||!fileEl||btn.dataset.bound)return;
-  btn.dataset.bound='1';
-  btn.addEventListener('click',()=>fileEl.click());
-  fileEl.addEventListener('change',async()=>{
-    const file=fileEl.files&&fileEl.files[0];fileEl.value='';
-    if(!file)return;
-    const result=$('#quickResult'),parseBtn=$('#quickParse');
-    const setBusy=b=>{btn.disabled=b;if(parseBtn)parseBtn.disabled=b;};
-    setBusy(true);
+let ocrBusy=false;
+async function processOcrFile(file){
+  if(!file||ocrBusy)return;
+  ocrBusy=true;
+  const btn=$('#quickOcrBtn'),parseBtn=$('#quickParse'),result=$('#quickResult');
+  const setBusy=b=>{if(btn)btn.disabled=b;if(parseBtn)parseBtn.disabled=b;};
+  setBusy(true);
     try{
       result.textContent='正在识别截图…';
       const worker=await getOcrWorker(()=>{
@@ -1137,8 +1133,34 @@ function bindOcr(){
       else result.textContent='没识别出来，请换一张更清楚的截图再试。';
     }catch(e){
       result.textContent='识别失败，首次使用需联网下载识别引擎，之后离线可用；请检查网络后重试。';
-    }finally{setBusy(false);}
+    }finally{setBusy(false);ocrBusy=false;}
+}
+function bindOcr(){
+  const btn=$('#quickOcrBtn'),fileEl=$('#quickOcrFile');
+  if(!btn||!fileEl||btn.dataset.bound)return;
+  btn.dataset.bound='1';
+  btn.addEventListener('click',()=>fileEl.click());
+  fileEl.addEventListener('change',async()=>{
+    const file=fileEl.files&&fileEl.files[0];fileEl.value='';
+    if(file)await processOcrFile(file);
   });
+  // Paste a screenshot straight into the quick box: long-press the box and
+  // tap 粘贴 with an image on the clipboard. Plain-text pastes keep their
+  // normal behaviour; only image clipboard items go to OCR. Whether iOS
+  // Safari delivers the image through the paste menu varies by version,
+  // so the photo-picker button stays as the fallback.
+  const input=$('#quickInput');
+  if(input&&!input.dataset.pasteBound){
+    input.dataset.pasteBound='1';
+    input.addEventListener('paste',e=>{
+      const items=e.clipboardData?[...e.clipboardData.items]:[];
+      const img=items.find(it=>it.type&&it.type.startsWith('image/'));
+      if(!img)return;
+      e.preventDefault();
+      const f=img.getAsFile();
+      if(f)processOcrFile(f);
+    });
+  }
 }
 function bindQuickParse(){
   const input=$('#quickInput');if(!input)return;
