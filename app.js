@@ -1247,7 +1247,7 @@ async function aiParseSentence(sentence){
   try{
     const res=await fetch(DS_API_URL,{method:'POST',signal:ctrl.signal,
       headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
-      body:JSON.stringify({model:'deepseek-chat',temperature:0,max_tokens:300,response_format:{type:'json_object'},
+      body:JSON.stringify({model:'deepseek-flash',temperature:0,max_tokens:300,response_format:{type:'json_object'},
         messages:[{role:'system',content:sys},{role:'user',content:sentence}]})});
     if(!res.ok)return null;
     const data=await res.json();
