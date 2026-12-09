@@ -841,6 +841,10 @@ function renderRisk(){
       <div class="form-grid" style="margin-top:12px">
         <div class="field"><label>月度预算（元）<input id="setBudget" type="number" inputmode="decimal" min="0" step="0.01"></label></div>
         <div class="field"><label>应急金目标（月）<input id="setEmg" type="number" min="1" max="24" step="1"></label></div>
+        <div class="field"><label>DeepSeek API Key（只存本机）<input id="setDsKey" type="password" autocomplete="off" placeholder="未填写，在此粘贴 Key"></label></div>
+        <div class="field"><label style="display:flex;align-items:center;gap:8px"><input id="setAiAssist" type="checkbox" style="width:auto;min-height:0;margin-top:0"> 本地规则没把握时，用 AI 辅助识别</label></div>
+        <p class="dim" id="dsKeyStatus" style="font-size:12px;margin-top:4px"></p>
+        <div><button type="button" class="text-btn" id="dsClearKey">清除已保存的 Key</button></div>
       </div>
       <p class="accent-text hidden" id="riskMsg" style="font-size:13px;margin-top:8px">${esc(ui.riskMsg)}</p>
       <button class="btn-accent full" id="saveSettingsBtn" aria-label="保存风控参数" style="margin-top:12px">保存参数</button>
@@ -857,6 +861,19 @@ function renderRisk(){
   $('#setEmg').value=ui.settingsDraft.emg;
   $('#setBudget').addEventListener('input',e=>{ui.settingsDraft.budget=e.target.value;});
   $('#setEmg').addEventListener('input',e=>{ui.settingsDraft.emg=e.target.value;});
+  // DeepSeek key: typed value lives only in memory until Save; the saved
+  // key is never echoed back into the input, only its presence is shown.
+  const dsInput=$('#setDsKey');
+  if(dsInput){
+    if(ui.aiDraftKey!=null)dsInput.value=ui.aiDraftKey;
+    dsInput.addEventListener('input',e=>{ui.aiDraftKey=e.target.value;});
+  }
+  const aiBox=$('#setAiAssist');
+  if(aiBox){aiBox.checked=state.settings.aiAssist!==false;aiBox.addEventListener('change',()=>{state.settings.aiAssist=aiBox.checked;persist();});}
+  const dsStatus=$('#dsKeyStatus');
+  if(dsStatus)dsStatus.textContent=dsKeyConfigured()?'DeepSeek Key 状态：已填写（只存这台手机，不会随备份导出，也不会进代码仓库）。发给 DeepSeek 的只有这句话本身。':'DeepSeek Key 状态：未填写。填上 Key 后，本地规则没把握的句子会发给 DeepSeek 辅助识别。';
+  const dsClear=$('#dsClearKey');
+  if(dsClear)dsClear.addEventListener('click',()=>{try{localStorage.removeItem(DS_KEY_STORAGE);}catch(e){} ui.aiDraftKey='';persist();});
   if(ui.riskMsg)$('#riskMsg').classList.remove('hidden');
   $$('#alertLevelPills button').forEach(b=>b.addEventListener('click',()=>{
     $('#alertForm').elements.level.value=b.dataset.level;
@@ -899,7 +916,9 @@ function renderRisk(){
     const emg=parseInt($('#setEmg').value||'6',10);
     state.settings.monthlyBudgetCents=Math.round((budgetYuan||0)*100);
     state.settings.emergencyMonths=Math.max(1,Math.min(24,emg||6));
-    ui.riskMsg='设置已保存';persist();
+    const dsVal=($('#setDsKey')?$('#setDsKey').value:'').trim();
+    if(dsVal){try{localStorage.setItem(DS_KEY_STORAGE,dsVal);}catch(e){} ui.aiDraftKey='';}
+    ui.riskMsg=dsVal?'设置已保存，DeepSeek Key 已存到本机':'设置已保存';persist();
   });
 }
 // Save a parsed quick entry straight away (no form confirmation), with the
@@ -1170,9 +1189,78 @@ function bindOcr(){
     });
   }
 }
+// ---- DeepSeek AI-assisted parsing (optional, opt-in) ----
+// The API key is NEVER stored in the finance data, NEVER exported in a
+// backup, and NEVER written into the code or the repo. It lives only in
+// this browser under its own localStorage key, entered by the user in the
+// risk tab. Sentences sent for AI parsing go to api.deepseek.com;
+// everything else keeps working offline with the local rules.
+const DS_KEY_STORAGE='finance-pwa-deepseek-key';
+const DS_API_URL='https://api.deepseek.com/chat/completions';
+function getDsKey(){try{return localStorage.getItem(DS_KEY_STORAGE)||'';}catch(e){return '';}}
+function dsKeyConfigured(){return !!getDsKey();}
+function aiAssistOn(){return state.settings.aiAssist!==false&&dsKeyConfigured();}
+const DS_INCOME_WORDS=['收到','收款','收钱','收了','进账','回款','收入','工资','报销','退款','到账','入账','发工资'];
+const DS_EXPENSE_WORDS=['付了','付款','支付','买','花了','支出','消费','交了','充值','缴费'];
+const DS_TRANSFER_WORDS=['转账','转给','转到','转入','转出','互转'];
+function sentenceHasDirectionSignal(text,assets){
+  // Strip account names first: '支付' inside '支付宝' is not a verb, and
+  // must not count as an expense signal (same substring trap as the
+  // expense-verb check in bindQuickParse).
+  let t=String(text||'').replace(/[　\s]+/g,'');
+  const names=(assets||[]).flatMap(a=>[a.name,a.institution]).filter(Boolean)
+    .map(n=>String(n).replace(/[　\s()（）]+/g,'')).filter(Boolean)
+    .sort((x,y)=>y.length-x.length);
+  for(const n of names)t=t.split(n).join('');
+  return [...DS_INCOME_WORDS,...DS_EXPENSE_WORDS,...DS_TRANSFER_WORDS].some(w=>t.includes(w));
+}
+function matchAccountByName(name,assets){
+  if(!name)return '';
+  const n=String(name).replace(/[　\s()（）]+/g,'');
+  if(!n)return '';
+  const labelled=assets.map(a=>({a,label:assetLabel(a,assets).replace(/[　\s()（）]+/g,'')}));
+  let hit=labelled.find(x=>x.label===n)||labelled.find(x=>x.label.includes(n)||n.includes(x.label));
+  if(!hit)hit=labelled.find(x=>x.a.name&&n.includes(String(x.a.name).replace(/[　\s]+/g,'')));
+  return hit?String(hit.a.id):'';
+}
+function validateAiParsed(obj){
+  if(!obj||typeof obj!=='object')return null;
+  const type=obj.type;
+  if(type!=='income'&&type!=='expense'&&type!=='transfer')return null;
+  const amount=Number(obj.amountYuan);
+  if(!isFinite(amount)||amount<=0||amount>10000000)return null;
+  const cats=type==='income'?INC_CATS:EXP_CATS;
+  const category=cats.includes(obj.category)?obj.category:(type==='income'?'其他收入':'其他支出');
+  let date=String(obj.date||'');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||isNaN(new Date(date+'T00:00:00').getTime()))date=localISODate(0);
+  const accountId=matchAccountByName(obj.accountName,state.assets);
+  const toAccountId=type==='transfer'?matchAccountByName(obj.toAccountName,state.assets):'';
+  return {type,amountCents:Math.round(amount*100),date,category,
+    note:String(obj.note||'').slice(0,16),accountId,toAccountId};
+}
+async function aiParseSentence(sentence){
+  const key=getDsKey();if(!key)return null;
+  const accounts=state.assets.map(a=>assetLabel(a,state.assets)).join('、')||'（无账户）';
+  const sys=`你是一个记账助手。把用户的一句话解析成一笔账，只输出一个 JSON 对象，不要输出其他文字。字段：{"type":"income|expense|transfer","amountYuan":数字（元，没有金额填0）,"accountName":"账户名，必须从账户列表里选最接近的一个，选不出填空字符串","toAccountName":"仅转账时填，同样从账户列表里选，否则填空字符串","category":"分类","date":"YYYY-MM-DD","note":"2到16字的备注，取句子里的事项，不要带金额和账户名"}。今天是 ${localISODate(0)}，句子没说日期就用今天，昨天/前天/大前天按今天推算。账户列表：${accounts}。收入分类：${INC_CATS.join('、')}。支出分类：${EXP_CATS.join('、')}。判断规则：收款、收钱、进账、收到是收入；付款、支付、买、花了、充值是支出；转账、转给是转账；收款码付款、收钱码付款是支出，不是收入。`;
+  const ctrl=new AbortController();
+  const timer=setTimeout(()=>ctrl.abort(),15000);
+  try{
+    const res=await fetch(DS_API_URL,{method:'POST',signal:ctrl.signal,
+      headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
+      body:JSON.stringify({model:'deepseek-chat',temperature:0,max_tokens:300,response_format:{type:'json_object'},
+        messages:[{role:'system',content:sys},{role:'user',content:sentence}]})});
+    if(!res.ok)return null;
+    const data=await res.json();
+    const content=data&&data.choices&&data.choices[0]&&data.choices[0].message&&data.choices[0].message.content;
+    if(!content)return null;
+    let obj=null;try{obj=JSON.parse(content);}catch(e){return null;}
+    return validateAiParsed(obj);
+  }catch(e){return null;}
+  finally{clearTimeout(timer);}
+}
 function bindQuickParse(){
   const input=$('#quickInput');if(!input)return;
-  const run=()=>{
+  const run=async()=>{
     const result=$('#quickResult'),text=input.value.trim();
     if(!text){result.textContent='先写一句话，例如：花呗买烟17元';return;}
     // 收款/收钱/收入/收了/进账/回款/收+数字 are income verbs that the
@@ -1182,16 +1270,28 @@ function bindQuickParse(){
     // between the QUICK-PARSE markers and is never edited in place.
     const normalized=text.replace(/收款|收钱|收了|进账|回款|收入|收(?=\d)/g,'收到');
     const parseText=/(付了|付款|支付|买|花了|支出|消费)/.test(text)?text:normalized;
-    const parsed=parseQuickSentence(parseText,state.assets);
-    if(!parsed||parsed.error){result.textContent=parsed&&parsed.error?parsed.error:'没识别出来，请换个说法再试一次。';return;}
+    const ruleParsed=parseQuickSentence(parseText,state.assets);
+    const ruleOk=ruleParsed&&!ruleParsed.error;
+    // Rules first: when the sentence carries a clear direction word the
+    // local parse is trusted and no network call is made. AI is only
+    // consulted for sentences the rules cannot judge confidently; if the
+    // AI call fails, the local result is used as before, never garbage.
+    let parsed=ruleOk?ruleParsed:null,usedAI=false;
+    const uncertain=!ruleOk||!sentenceHasDirectionSignal(text,state.assets);
+    if(uncertain&&aiAssistOn()){
+      result.textContent='AI 识别中…';
+      const aiParsed=await aiParseSentence(text);
+      if(aiParsed){parsed=aiParsed;usedAI=true;}
+    }
+    if(!parsed){result.textContent=ruleParsed&&ruleParsed.error?ruleParsed.error:'没识别出来，请换个说法再试一次。';return;}
     if(parsed.type==='transfer'&&(!parsed.accountId||!parsed.toAccountId||parsed.accountId===parsed.toAccountId)){
       fillTxForm(parsed);
-      result.textContent='转账信息不全，已填到下面表单里，补齐后点保存。';
+      result.textContent='转账信息不全，已填到下面表单里，补齐后点保存。'+(usedAI?'（AI 辅助识别）':'');
       return;
     }
     const saved=saveParsedTx(parsed);
     if(saved==='dup'){result.textContent='刚才已记过一笔相同的，未重复记。';return;}
-    if(saved){input.value='';result.textContent=quickReceiptText(saved);}
+    if(saved){input.value='';result.textContent=quickReceiptText(saved)+(usedAI?'（AI 辅助识别）':'');}
   };
   $('#quickParse').addEventListener('click',run);
   input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();run();}});
