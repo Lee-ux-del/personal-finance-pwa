@@ -842,7 +842,7 @@ function renderRisk(){
         <div class="field"><label>月度预算（元）<input id="setBudget" type="number" inputmode="decimal" min="0" step="0.01"></label></div>
         <div class="field"><label>应急金目标（月）<input id="setEmg" type="number" min="1" max="24" step="1"></label></div>
         <div class="field"><label>DeepSeek API Key（只存本机）<input id="setDsKey" type="password" autocomplete="off" placeholder="未填写，在此粘贴 Key"></label></div>
-        <div class="field"><label style="display:flex;align-items:center;gap:8px"><input id="setAiAssist" type="checkbox" style="width:auto;min-height:0;margin-top:0"> 本地规则没把握时，用 AI 辅助识别</label></div>
+        <div class="field"><label style="display:flex;align-items:center;gap:8px"><input id="setAiAssist" type="checkbox" style="width:auto;min-height:0;margin-top:0"> 优先用 AI 识别（失败时用本地规则）</label></div>
         <p class="dim" id="dsKeyStatus" style="font-size:12px;margin-top:4px"></p>
         <div><button type="button" class="text-btn" id="dsClearKey">清除已保存的 Key</button></div>
       </div>
@@ -871,7 +871,7 @@ function renderRisk(){
   const aiBox=$('#setAiAssist');
   if(aiBox){aiBox.checked=state.settings.aiAssist!==false;aiBox.addEventListener('change',()=>{state.settings.aiAssist=aiBox.checked;persist();});}
   const dsStatus=$('#dsKeyStatus');
-  if(dsStatus)dsStatus.textContent=dsKeyConfigured()?'DeepSeek Key 状态：已填写（只存这台手机，不会随备份导出，也不会进代码仓库）。发给 DeepSeek 的只有这句话本身。':'DeepSeek Key 状态：未填写。填上 Key 后，本地规则没把握的句子会发给 DeepSeek 辅助识别。';
+  if(dsStatus)dsStatus.textContent=dsKeyConfigured()?'DeepSeek Key 状态：已填写（只存这台手机，不会随备份导出，也不会进代码仓库）。每句话都会先发给 DeepSeek 识别，失败时用本地规则。':'DeepSeek Key 状态：未填写。填上 Key 后，每句话都会先发给 DeepSeek 识别，失败时用本地规则。';
   const dsClear=$('#dsClearKey');
   if(dsClear)dsClear.addEventListener('click',()=>{try{localStorage.removeItem(DS_KEY_STORAGE);}catch(e){} ui.aiDraftKey='';persist();});
   if(ui.riskMsg)$('#riskMsg').classList.remove('hidden');
@@ -1200,20 +1200,6 @@ const DS_API_URL='https://api.deepseek.com/chat/completions';
 function getDsKey(){try{return localStorage.getItem(DS_KEY_STORAGE)||'';}catch(e){return '';}}
 function dsKeyConfigured(){return !!getDsKey();}
 function aiAssistOn(){return state.settings.aiAssist!==false&&dsKeyConfigured();}
-const DS_INCOME_WORDS=['收到','收款','收钱','收了','进账','回款','收入','工资','报销','退款','到账','入账','发工资'];
-const DS_EXPENSE_WORDS=['付了','付款','支付','买','花了','支出','消费','交了','充值','缴费'];
-const DS_TRANSFER_WORDS=['转账','转给','转到','转入','转出','互转'];
-function sentenceHasDirectionSignal(text,assets){
-  // Strip account names first: '支付' inside '支付宝' is not a verb, and
-  // must not count as an expense signal (same substring trap as the
-  // expense-verb check in bindQuickParse).
-  let t=String(text||'').replace(/[　\s]+/g,'');
-  const names=(assets||[]).flatMap(a=>[a.name,a.institution]).filter(Boolean)
-    .map(n=>String(n).replace(/[　\s()（）]+/g,'')).filter(Boolean)
-    .sort((x,y)=>y.length-x.length);
-  for(const n of names)t=t.split(n).join('');
-  return [...DS_INCOME_WORDS,...DS_EXPENSE_WORDS,...DS_TRANSFER_WORDS].some(w=>t.includes(w));
-}
 function matchAccountByName(name,assets){
   if(!name)return '';
   const n=String(name).replace(/[　\s()（）]+/g,'');
@@ -1272,17 +1258,16 @@ function bindQuickParse(){
     const parseText=/(付了|付款|支付|买|花了|支出|消费)/.test(text)?text:normalized;
     const ruleParsed=parseQuickSentence(parseText,state.assets);
     const ruleOk=ruleParsed&&!ruleParsed.error;
-    // Rules first: when the sentence carries a clear direction word the
-    // local parse is trusted and no network call is made. AI is only
-    // consulted for sentences the rules cannot judge confidently; if the
-    // AI call fails, the local result is used as before, never garbage.
-    let parsed=ruleOk?ruleParsed:null,usedAI=false;
-    const uncertain=!ruleOk||!sentenceHasDirectionSignal(text,state.assets);
-    if(uncertain&&aiAssistOn()){
+    // AI first: every sentence goes to DeepSeek when a key is set and AI
+    // assist is on; the local rules are only the fallback when the AI
+    // call fails or its answer does not validate, never garbage.
+    let parsed=null,usedAI=false;
+    if(aiAssistOn()){
       result.textContent='AI 识别中…';
       const aiParsed=await aiParseSentence(text);
       if(aiParsed){parsed=aiParsed;usedAI=true;}
     }
+    if(!parsed&&ruleOk)parsed=ruleParsed;
     if(!parsed){result.textContent=ruleParsed&&ruleParsed.error?ruleParsed.error:'没识别出来，请换个说法再试一次。';return;}
     if(parsed.type==='transfer'&&(!parsed.accountId||!parsed.toAccountId||parsed.accountId===parsed.toAccountId)){
       fillTxForm(parsed);
