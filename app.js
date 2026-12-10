@@ -586,11 +586,13 @@ function txFormHTML(){
 }
 function syncTxForm(){
   const f=$('#txForm');if(!f)return;
-  const type=f.elements.type.value;
-  const amt=parseFloat(f.elements.amount.value)||0;
-  const cents=Math.round(amt*100);
   const preview=$('#txPreview'),rollback=$('#txRollbackNote');
   const showPreview=()=>{
+    // Read type/amount live on every call: the form stays mounted while
+    // the user types, so values captured at bind time go stale and the
+    // preview never appears for a freshly opened form.
+    const type=f.elements.type.value;
+    const cents=Math.round((parseFloat(f.elements.amount.value)||0)*100);
     if(type==='transfer'){
       const from=account(f.elements.account.value),to=account(f.elements.toAccount.value);
       if(from&&to&&cents>0){preview.textContent=`${assetLabel(from,state.assets)}：${yuan(from.amountCents)} → ${yuan(from.amountCents+effectOn(from,{type:'transfer',amountCents:cents},'main'))}；${assetLabel(to,state.assets)}：${yuan(to.amountCents)} → ${yuan(to.amountCents+effectOn(to,{type:'transfer',amountCents:cents},'dest'))}。转账不算收入也不算支出。`;preview.classList.remove('hidden');}
@@ -1203,15 +1205,18 @@ function aiAssistOn(){return state.settings.aiAssist!==false&&dsKeyConfigured();
 const DS_INCOME_WORDS=['收到','收款','收钱','收了','进账','回款','收入','工资','报销','退款','到账','入账','发工资'];
 const DS_EXPENSE_WORDS=['付了','付款','支付','买','花了','支出','消费','交了','充值','缴费'];
 const DS_TRANSFER_WORDS=['转账','转给','转到','转入','转出','互转'];
-function sentenceHasDirectionSignal(text,assets){
-  // Strip account names first: '支付' inside '支付宝' is not a verb, and
-  // must not count as an expense signal (same substring trap as the
-  // expense-verb check in bindQuickParse).
+function stripAccountNames(text,assets){
+  // Remove account/institution names (longest first) so a verb substring
+  // inside a name — e.g. '支付' in '支付宝' — is not mistaken for a verb.
   let t=String(text||'').replace(/[　\s]+/g,'');
   const names=(assets||[]).flatMap(a=>[a.name,a.institution]).filter(Boolean)
     .map(n=>String(n).replace(/[　\s()（）]+/g,'')).filter(Boolean)
     .sort((x,y)=>y.length-x.length);
   for(const n of names)t=t.split(n).join('');
+  return t;
+}
+function sentenceHasDirectionSignal(text,assets){
+  const t=stripAccountNames(text,assets);
   return [...DS_INCOME_WORDS,...DS_EXPENSE_WORDS,...DS_TRANSFER_WORDS].some(w=>t.includes(w));
 }
 function matchAccountByName(name,assets){
@@ -1269,7 +1274,10 @@ function bindQuickParse(){
     // so e.g. 收款码付款 stays an expense. The parser itself lives
     // between the QUICK-PARSE markers and is never edited in place.
     const normalized=text.replace(/收款|收钱|收了|进账|回款|收入|收(?=\d)/g,'收到');
-    const parseText=/(付了|付款|支付|买|花了|支出|消费)/.test(text)?text:normalized;
+    // Judge the expense verb on the sentence with account names stripped:
+    // '支付' inside '支付宝' is part of the account name, not a verb, so
+    // '支付宝收款100' must still be normalised to an income sentence.
+    const parseText=/(付了|付款|支付|买|花了|支出|消费)/.test(stripAccountNames(text,state.assets))?text:normalized;
     const ruleParsed=parseQuickSentence(parseText,state.assets);
     const ruleOk=ruleParsed&&!ruleParsed.error;
     // Rules first: when the sentence carries a clear direction word the
