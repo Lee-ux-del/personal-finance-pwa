@@ -2,7 +2,7 @@
 const STORE_KEY='finance-pwa-v1';
 const ASSET_CATS=["现金","银行卡","基金","股票","加密货币","房产","其他"];
 const LIAB_CATS=["信用卡","房贷","车贷","消费贷","其他负债"];
-const INC_CATS=["工资","地推收入","副业","投资收益","其他收入"];
+const INC_CATS=["工资","副业","投资收益","其他收入"];
 const EXP_CATS=["餐饮","交通","房租","购物","通讯","医疗","学习","娱乐","其他支出"];
 const SEC_CATS=["支付","银行","邮箱","社交","投资","其他"];
 const ALLOC_COLORS=["#4778E8","#7FA3EF","#A9C2F5","#C9CDD4","#878E99","#5C636E","#DEE1E7"];
