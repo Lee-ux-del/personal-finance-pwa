@@ -520,13 +520,13 @@ function renderAssets(){
       <div class="list-card" style="margin-top:8px">
         ${list.length===0?'<p class="empty">暂无记录</p>':list.map(a=>{
           const isFund=k==='asset'&&a.category==='基金';
-          const fundLine=isFund?` · 代码 ${esc(fundCodeOf(a))}${a.lastNav!=null?` · 净值 ${fmtNav(a.lastNav)} · ${esc(a.lastNavDate||'日期未知')}`:' · 未记录基准净值'}`:'';
+          const fundLine=isFund?(a.lastNav!=null?` · 净值 ${fmtNav(a.lastNav)}`:' · 未记录基准净值'):'';
           const msg=fundMsg&&String(fundMsg.assetId)===String(a.id)?`<p class="fund-msg${fundMsg.error?' err':''}">${esc(fundMsg.text)}</p>`:'';
           return `<div class="asset-row">
           <span class="circle" style="${badgeStyle(a.category)}">${esc(String(a.name||a.category).slice(0,1))}</span>
-          <div class="main"><p class="name">${esc(a.name)}</p><p class="sub">${esc(a.category)}${k==='asset'?` · ${a.liquidity==='illiquid'?'不动':'可用'}`:''}${a.institution?` · ${esc(a.institution)}`:''}${fundLine}${a.note?` · ${esc(a.note)}`:''}</p></div>
+          <div class="main"><p class="name">${esc(a.name)}</p><p class="sub">${esc(a.category)}${k==='asset'?` · ${a.liquidity==='illiquid'?'不动':'可用'}`:''}${a.institution&&!isFund?` · ${esc(a.institution)}`:''}${fundLine}${a.note&&!isFund?` · ${esc(a.note)}`:''}</p></div>
           <span class="amt ${k==='liability'?'liab':''}">${amt(a.amountCents)}</span>
-          ${isFund?`<button class="fund-btn" data-fund-sync="${a.id}" ${ui.fundSyncing===a.id?'disabled':''} aria-label="同步 ${esc(a.name)} 基金净值">${ui.fundSyncing===a.id?'同步中…':'同步净值'}</button>`:''}
+          ${isFund?`<button class="link-btn fund-sync-btn" data-fund-sync="${a.id}" ${ui.fundSyncing===a.id?'disabled':''} aria-label="同步 ${esc(a.name)} 基金净值">${ui.fundSyncing===a.id?'同步中…':'同步净值'}</button>`:''}
           <button class="link-btn" data-asset-edit="${a.id}" aria-label="编辑 ${esc(a.name)}">编辑</button>
           <button class="x-btn" data-asset-del="${a.id}" aria-label="删除 ${esc(a.name)}">×</button>
         </div>${msg}`;
