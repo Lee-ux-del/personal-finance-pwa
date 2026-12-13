@@ -5,7 +5,7 @@ const LIAB_CATS=["信用卡","房贷","车贷","消费贷","其他负债"];
 const INC_CATS=["工资","地推收入","副业","投资收益","其他收入"];
 const EXP_CATS=["餐饮","交通","房租","购物","通讯","医疗","学习","娱乐","其他支出"];
 const SEC_CATS=["支付","银行","邮箱","社交","投资","其他"];
-const ALLOC_COLORS=["#0071E3","#64D2FF","#5E5CE6","#AEAEB2","#8E8E93","#C7C7CC","#D1D1D6"];
+const ALLOC_COLORS=["#1D1D1F","#48484A","#636366","#8E8E93","#AEAEB2","#C7C7CC","#D1D1D6"];
 const emptyState=()=>({assets:[],transactions:[],settings:{monthlyBudgetCents:0,emergencyMonths:6,netMode:'with',selectedMonth:''},budgets:[],alerts:[],security:[]});
 function todayStr(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
 function monthNow(){return todayStr().slice(0,7);}
@@ -218,13 +218,44 @@ const catRules=[['交通',['地铁','公交','高铁','火车','打车','出租�
 // hero/flow entry buttons all call setTab only, like the original.
 function setTab(name){ui.tab=name;render();}
 function renderTabs(){
-  const tabs=[['overview','总览'],['assets','资产'],['flow','流水'],['risk','风控']];
-  $('#tabNav').innerHTML=tabs.map(([k,label])=>`<button data-tab="${k}" aria-pressed="${ui.tab===k}" aria-label="切换到${label}">${label}</button>`).join('');
-  $$('#tabNav button').forEach(b=>b.addEventListener('click',()=>setTab(b.dataset.tab)));
+  // Mainstream layout proposal: bottom tab bar with icons and a raised
+  // centre 记一笔 button that jumps to the one-sentence entry at the top.
+  const icon={
+    overview:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg>',
+    assets:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18"/><path d="M7 15h4"/></svg>',
+    flow:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 6h12M8.5 12h12M8.5 18h12"/><circle cx="4.5" cy="6" r="1.1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1.1" fill="currentColor" stroke="none"/></svg>',
+    risk:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 5 6v5c0 4.6 3 7.7 7 9.5 4-1.8 7-4.9 7-9.5V6Z"/><path d="m9 11.8 2.2 2.2L15.5 9.5"/></svg>'
+  };
+  const tabBtn=([k,label])=>`<button data-tab="${k}" aria-pressed="${ui.tab===k}" aria-label="切换到${label}"><span class="tab-ic">${icon[k]}</span><span class="tab-lb">${label}</span></button>`;
+  $('#tabNav').innerHTML=`
+    ${tabBtn(['overview','总览'])}${tabBtn(['assets','资产'])}
+    <button id="quickFab" aria-label="记一笔：一句话记账"><span class="fab-circle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span class="tab-lb">记一笔</span></button>
+    ${tabBtn(['flow','流水'])}${tabBtn(['risk','风控'])}`;
+  $$('#tabNav button[data-tab]').forEach(b=>b.addEventListener('click',()=>setTab(b.dataset.tab)));
+  $('#quickFab').addEventListener('click',()=>{
+    window.scrollTo({top:0,behavior:'smooth'});
+    setTimeout(()=>{const i=$('#quickInput');if(i)i.focus({preventScroll:true});},350);
+  });
   $$('.page').forEach(p=>p.classList.toggle('active',p.dataset.page===ui.tab));
 }
 function renderHero(){
   const t=computeTotals(),risk=computeRisk(t),trend=trendPoints();
+  const heroEl=$('#hero');
+  // Mainstream layout proposal: the full net-worth hero lives on 总览 only.
+  // Other tabs get a one-line strip so their own content starts high.
+  if(ui.tab!=='overview'){
+    const withModeSlim=state.settings.netMode==='with';
+    heroEl.classList.add('hero-slim');
+    heroEl.innerHTML=`
+    <button class="hero-slim-row" id="heroSlimBtn" aria-label="查看净资产总览">
+      <span class="hero-slim-lbl">${withModeSlim?'净资产（含不动）':'可用净资产（不含不动）'}</span>
+      <span class="font-ledger hero-slim-val">${yuan(withModeSlim?t.net:t.availableNet)}</span>
+      <span class="dim" aria-hidden="true">›</span>
+    </button>`;
+    $('#heroSlimBtn').addEventListener('click',()=>setTab('overview'));
+    return;
+  }
+  heroEl.classList.remove('hero-slim');
   const trendDelta=trend.length>=2?trend[trend.length-1].netWorthCents-trend[trend.length-2].netWorthCents:0;
   const withMode=state.settings.netMode==='with';
   const availPct=t.totalAssets>0?Math.round((t.available/t.totalAssets)*100):0;
@@ -353,14 +384,33 @@ function renderOverview(){
     cbForm.scrollIntoView({behavior:'smooth',block:'center'});
   }));
 }
+// Soft category badge colours (rgba wash + saturated glyph) so list rows
+// scan by category at a glance, like mainstream bookkeeping apps.
+const CAT_BADGE={
+  '餐饮':['rgba(255,149,0,.16)','#C93400'],'交通':['rgba(99,99,102,.16)','#3A3A3C'],
+  '房租':['rgba(175,82,222,.14)','#7D2AE8'],'购物':['rgba(255,45,85,.12)','#C81E4E'],
+  '通讯':['rgba(100,210,160,.18)','#1E7A4C'],'医疗':['rgba(255,59,48,.12)','#C81E1E'],
+  '学习':['rgba(175,82,222,.14)','#7D2AE8'],'娱乐':['rgba(191,90,242,.14)','#9333C4'],
+  '其他支出':['rgba(142,142,147,.16)','#636366'],'工资':['rgba(52,199,89,.15)','#1B7A38'],
+  '地推收入':['rgba(52,199,89,.15)','#1B7A38'],'副业':['rgba(52,199,89,.15)','#1B7A38'],
+  '投资收益':['rgba(52,199,89,.15)','#1B7A38'],'其他收入':['rgba(100,210,160,.18)','#1E7A4C'],
+  '内部转账':['rgba(142,142,147,.16)','#636366'],
+  '现金':['rgba(52,199,89,.15)','#1B7A38'],'银行卡':['rgba(29,29,31,.10)','#1D1D1F'],
+  '基金':['rgba(175,82,222,.14)','#7D2AE8'],'股票':['rgba(255,59,48,.12)','#C81E1E'],
+  '加密货币':['rgba(255,149,0,.16)','#C93400'],'房产':['rgba(162,132,94,.18)','#7A5C33'],
+  '其他':['rgba(142,142,147,.16)','#636366'],'信用卡':['rgba(255,59,48,.12)','#C81E1E'],
+  '房贷':['rgba(175,82,222,.14)','#7D2AE8'],'车贷':['rgba(99,99,102,.16)','#3A3A3C'],
+  '消费贷':['rgba(255,149,0,.16)','#C93400'],'其他负债':['rgba(142,142,147,.16)','#636366']
+};
+function badgeStyle(cat){const c=CAT_BADGE[cat]||CAT_BADGE['其他'];return `background:${c[0]};color:${c[1]}`;}
 function txRowHTML(tx,actions){
   const isTransfer=tx.type==='transfer';
   const title=isTransfer?(tx.note||'内部转账'):(tx.note||tx.category);
   const label=txAccountLabel(tx);
-  const circle=isTransfer?'转':tx.type==='income'?'入':'出';
+  const circle=isTransfer?'转':String(tx.category||'').slice(0,1);
   const cls=isTransfer?'tr':tx.type==='income'?'in':'out';
   return `<div class="txrow">
-    <span class="circle ${cls}">${circle}</span>
+    <span class="circle ${cls}" style="${badgeStyle(tx.category)}">${esc(circle)}</span>
     <div class="main"><p class="title"><span class="tname">${esc(title)}</span>${label?`<span class="dim tx-label">· ${esc(label)}</span>`:''}</p>
     <p class="sub">${esc(tx.date)} · ${esc(tx.category)}${tx.accountId?' <span class="nowrap">· 已联动余额</span>':''}</p></div>
     <span class="amt ${tx.type==='income'?'inc':isTransfer?'tr':''}">${isTransfer?'':tx.type==='income'?'+':'−'}${yuan(tx.amountCents)}</span>
@@ -392,7 +442,8 @@ function renderAssets(){
           const fundLine=isFund?` · 代码 ${esc(fundCodeOf(a))}${a.lastNav!=null?` · 净值 ${fmtNav(a.lastNav)} · ${esc(a.lastNavDate||'日期未知')}`:' · 未记录基准净值'}`:'';
           const msg=fundMsg&&String(fundMsg.assetId)===String(a.id)?`<p class="fund-msg${fundMsg.error?' err':''}">${esc(fundMsg.text)}</p>`:'';
           return `<div class="asset-row">
-          <div class="main"><p class="name">${esc(a.name)}</p><p class="sub">${esc(a.category)}${k==='asset'?` · ${a.liquidity==='illiquid'?'不动资产':'可用资产'}`:''}${a.institution?` · ${esc(a.institution)}`:''}${fundLine}${a.note?` · ${esc(a.note)}`:''}</p></div>
+          <span class="circle" style="${badgeStyle(a.category)}">${esc(String(a.name||a.category).slice(0,1))}</span>
+          <div class="main"><p class="name">${esc(a.name)}</p><p class="sub">${esc(a.category)}${k==='asset'?` · ${a.liquidity==='illiquid'?'不动':'可用'}`:''}${a.institution?` · ${esc(a.institution)}`:''}${fundLine}${a.note?` · ${esc(a.note)}`:''}</p></div>
           <span class="amt ${k==='liability'?'liab':''}">${yuan(a.amountCents)}</span>
           ${isFund?`<button class="fund-btn" data-fund-sync="${a.id}" ${ui.fundSyncing===a.id?'disabled':''} aria-label="同步 ${esc(a.name)} 基金净值">${ui.fundSyncing===a.id?'同步中…':'同步净值'}</button>`:''}
           <button class="link-btn" data-asset-edit="${a.id}" aria-label="编辑 ${esc(a.name)}">编辑</button>
