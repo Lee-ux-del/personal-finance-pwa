@@ -5,8 +5,8 @@ const LIAB_CATS=["信用卡","房贷","车贷","消费贷","其他负债"];
 const INC_CATS=["工资","地推收入","副业","投资收益","其他收入"];
 const EXP_CATS=["餐饮","交通","房租","购物","通讯","医疗","学习","娱乐","其他支出"];
 const SEC_CATS=["支付","银行","邮箱","社交","投资","其他"];
-const ALLOC_COLORS=["#1D1D1F","#48484A","#636366","#8E8E93","#AEAEB2","#C7C7CC","#D1D1D6"];
-const emptyState=()=>({assets:[],transactions:[],settings:{monthlyBudgetCents:0,emergencyMonths:6,netMode:'with',selectedMonth:''},budgets:[],alerts:[],security:[]});
+const ALLOC_COLORS=["#4778E8","#7FA3EF","#A9C2F5","#C9CDD4","#878E99","#5C636E","#DEE1E7"];
+const emptyState=()=>({assets:[],transactions:[],settings:{monthlyBudgetCents:0,emergencyMonths:6,netMode:'with',selectedMonth:'',hideAmounts:false},budgets:[],alerts:[],security:[]});
 function todayStr(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
 function monthNow(){return todayStr().slice(0,7);}
 function monthShift(m,d){const [y,mo]=m.split('-').map(Number);const dt=new Date(y,mo-1+d,1);return `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}`;}
@@ -21,6 +21,7 @@ function normalizeState(v){
   if(s.settings.netMode!=='with'&&s.settings.netMode!=='without')s.settings.netMode='with';
   if(v.settings&&v.settings.emergencyTargetMonths!=null&&v.settings.emergencyMonths==null)s.settings.emergencyMonths=Number(v.settings.emergencyTargetMonths)||6;
   s.settings.emergencyMonths=Number(s.settings.emergencyMonths)||6;
+  s.settings.hideAmounts=!!s.settings.hideAmounts;
   s.assets=(Array.isArray(v.assets)?v.assets:[]).map(a=>{
     // Fund NAV sync basis (additive, only meaningful for 基金 assets).
     // Migration: parse the original space's note format
@@ -49,7 +50,7 @@ function normalizeState(v){
 }
 function loadState(){try{const raw=localStorage.getItem(STORE_KEY);if(raw){const v=JSON.parse(raw);if(v&&typeof v==='object')return normalizeState(v);}}catch(e){}return emptyState();}
 let state=loadState();
-let ui={tab:'overview',txDraft:null,assetDraft:null,flowMonth:state.settings.selectedMonth||monthNow(),flowFilter:'all',flowKeyword:'',flowCat:'',flowAcct:'',txEditing:null,assetEditing:null,showAssetForm:false,showTxForm:false,txType:'expense',txCategory:'餐饮',riskMsg:'',settingsInit:false,settingsDraft:null,assetNotice:'',txNotice:'',fundMsg:null,fundSyncing:null};
+let ui={tab:'home',txDraft:null,assetDraft:null,flowMonth:state.settings.selectedMonth||monthNow(),flowFilter:'all',flowKeyword:'',flowCat:'',flowAcct:'',txEditing:null,assetEditing:null,showAssetForm:false,showTxForm:false,txType:'expense',txCategory:'餐饮',riskMsg:'',settingsInit:false,settingsDraft:null,assetNotice:'',txNotice:'',fundMsg:null,fundSyncing:null};
 let stampCounter=Date.now();
 function nextStamp(){const n=Date.now();stampCounter=Math.max(n,stampCounter+1);return stampCounter;}
 function nextTxSeq(){let m=0;for(const t of state.transactions)m=Math.max(m,Number(t.seq)||0);return m+1;}
@@ -57,6 +58,11 @@ const $=(s,root=document)=>root.querySelector(s),$$=(s,root=document)=>[...root.
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const yuan=c=>{const v=(Number(c)||0)/100;return `¥${v.toLocaleString('zh-CN',{minimumFractionDigits:v%1===0?0:2,maximumFractionDigits:2})}`;};
 const yuanShort=c=>{if(Math.abs(Number(c)||0)>=1000000)return `¥${((Number(c)||0)/1000000).toFixed(1)}万`;return yuan(c);};
+// Amount privacy (brief: dashboard hide/show): when settings.hideAmounts
+// is on, every persistent amount display renders as ••••. Raw yuan()
+// stays for the transient quick-entry receipt and data export.
+const amt=c=>state.settings.hideAmounts?'••••':yuan(c);
+const amtShort=c=>state.settings.hideAmounts?'••••':yuanShort(c);
 const yuanToCents=v=>Math.round((Number(v)||0)*100);
 const newId=()=>crypto.randomUUID?crypto.randomUUID():`${Date.now()}-${Math.random().toString(16).slice(2)}`;
 function persist(){try{localStorage.setItem(STORE_KEY,JSON.stringify(state));}catch(e){}render();}
@@ -127,7 +133,7 @@ async function syncFundNav(assetId){
       const newCents=Math.round(oldCents*nav/a.lastNav);
       const diff=newCents-oldCents;
       a.amountCents=newCents;a.lastNav=nav;a.lastNavDate=date;a.updatedAt=nextStamp();
-      ui.fundMsg={assetId:a.id,error:false,text:`已同步：净值 ${fmtNav(nav)}（${date}，代码 ${code}），余额 ${yuan(oldCents)} → ${yuan(newCents)}，浮盈 ${diff>=0?'+':''}${yuan(diff)}。`};
+      ui.fundMsg={assetId:a.id,error:false,text:`已同步：净值 ${fmtNav(nav)}（${date}，代码 ${code}），余额 ${amt(oldCents)} → ${amt(newCents)}，浮盈 ${diff>=0?'+':''}${amt(diff)}。`};
     }
   }catch(e){
     ui.fundMsg={assetId:a.id,error:true,text:'同步失败：没拿到净值，请检查网络后重试。余额未变。'};
@@ -185,16 +191,16 @@ function computeAutoAlerts(t){
   const budget=Number(state.settings.monthlyBudgetCents)||0;
   if(budget>0&&t.monthExpense>0){
     const pct=Math.round((t.monthExpense/budget)*100);
-    if(t.monthExpense>budget)out.push({key:'budget-over',title:'本月支出已超总预算',level:'high',detail:`已花 ${yuan(t.monthExpense)}，超出预算 ${yuan(t.monthExpense-budget)}`});
-    else if(pct>=80)out.push({key:'budget-near',title:'本月预算快用完',level:'medium',detail:`已用 ${pct}%，还剩 ${yuan(budget-t.monthExpense)}`});
+    if(t.monthExpense>budget)out.push({key:'budget-over',title:'本月支出已超总预算',level:'high',detail:`已花 ${amt(t.monthExpense)}，超出预算 ${amt(t.monthExpense-budget)}`});
+    else if(pct>=80)out.push({key:'budget-near',title:'本月预算快用完',level:'medium',detail:`已用 ${pct}%，还剩 ${amt(budget-t.monthExpense)}`});
   }
   const curYm=monthNow();
   for(const b of state.budgets){
     const spent=state.transactions.filter(x=>x.type==='expense'&&x.date&&x.date.slice(0,7)===curYm&&x.category===b.category).reduce((s,x)=>s+Number(x.amountCents||0),0);
-    if(b.amountCents>0&&spent>b.amountCents)out.push({key:`cat-over-${b.id}`,title:`「${b.category}」已超分类预算`,level:'high',detail:`本月已花 ${yuan(spent)}，预算 ${yuan(b.amountCents)}，超了 ${yuan(spent-b.amountCents)}`});
-    else if(b.amountCents>0&&spent>0&&spent>=b.amountCents*0.9)out.push({key:`cat-near-${b.id}`,title:`「${b.category}」接近分类预算上限`,level:'medium',detail:`本月已花 ${yuan(spent)} / 预算 ${yuan(b.amountCents)}`});
+    if(b.amountCents>0&&spent>b.amountCents)out.push({key:`cat-over-${b.id}`,title:`「${b.category}」已超分类预算`,level:'high',detail:`本月已花 ${amt(spent)}，预算 ${amt(b.amountCents)}，超了 ${amt(spent-b.amountCents)}`});
+    else if(b.amountCents>0&&spent>0&&spent>=b.amountCents*0.9)out.push({key:`cat-near-${b.id}`,title:`「${b.category}」接近分类预算上限`,level:'medium',detail:`本月已花 ${amt(spent)} / 预算 ${amt(b.amountCents)}`});
   }
-  if(t.emergencyTarget>0&&t.emergencyGap>0)out.push({key:'emergency-gap',title:'应急金还没攒够',level:'medium',detail:`目标 ${yuan(t.emergencyTarget)}（${state.settings.emergencyMonths} 个月平均支出），可用资产 ${yuan(t.liquid)}，还差 ${yuan(t.emergencyGap)}`});
+  if(t.emergencyTarget>0&&t.emergencyGap>0)out.push({key:'emergency-gap',title:'应急金还没攒够',level:'medium',detail:`目标 ${amt(t.emergencyTarget)}（${state.settings.emergencyMonths} 个月平均支出），可用资产 ${amt(t.liquid)}，还差 ${amt(t.emergencyGap)}`});
   const debtRatio=t.totalAssets>0?Math.round((t.totalLiab/t.totalAssets)*100):0;
   if(debtRatio>50)out.push({key:'debt-high',title:'负债率偏高',level:'high',detail:`负债率 ${debtRatio}%，建议优先偿还高息负债`});
   for(const d of state.security.filter(x=>x.status==='danger'))out.push({key:`sec-danger-${d.id}`,title:`账号「${d.name}」处于危险状态`,level:'high',detail:d.note||'请尽快检查该账号的安全设置'});
@@ -218,19 +224,18 @@ const catRules=[['交通',['地铁','公交','高铁','火车','打车','出租�
 // hero/flow entry buttons all call setTab only, like the original.
 function setTab(name){ui.tab=name;render();}
 function renderTabs(){
-  // Mainstream layout proposal: bottom tab bar with icons and a raised
-  // centre 记一笔 button that jumps to the one-sentence entry at the top.
+  // Brief section 5 navigation: 首页 / 交易 / 记一笔 (centre) / 统计 / 我的.
   const icon={
-    overview:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg>',
-    assets:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18"/><path d="M7 15h4"/></svg>',
-    flow:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 6h12M8.5 12h12M8.5 18h12"/><circle cx="4.5" cy="6" r="1.1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1.1" fill="currentColor" stroke="none"/></svg>',
-    risk:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 5 6v5c0 4.6 3 7.7 7 9.5 4-1.8 7-4.9 7-9.5V6Z"/><path d="m9 11.8 2.2 2.2L15.5 9.5"/></svg>'
+    home:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5"/><path d="M6.5 9.8V20h11V9.8"/></svg>',
+    tx:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 6h12M8.5 12h12M8.5 18h12"/><circle cx="4.5" cy="6" r="1.1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1.1" fill="currentColor" stroke="none"/></svg>',
+    stats:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M5.5 20v-9M12 20V4.5M18.5 20v-6.5"/></svg>',
+    mine:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.2-3.2 3.8-4.8 7-4.8s5.8 1.6 7 4.8"/></svg>'
   };
   const tabBtn=([k,label])=>`<button data-tab="${k}" aria-pressed="${ui.tab===k}" aria-label="切换到${label}"><span class="tab-ic">${icon[k]}</span><span class="tab-lb">${label}</span></button>`;
   $('#tabNav').innerHTML=`
-    ${tabBtn(['overview','总览'])}${tabBtn(['assets','资产'])}
-    <button id="quickFab" aria-label="记一笔：一句话记账"><span class="fab-circle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span class="tab-lb">记一笔</span></button>
-    ${tabBtn(['flow','流水'])}${tabBtn(['risk','风控'])}`;
+    ${tabBtn(['home','首页'])}${tabBtn(['tx','交易'])}
+    <button id="quickFab" data-tab="add" aria-pressed="${ui.tab==='add'}" aria-label="记一笔"><span class="fab-circle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span class="tab-lb">记一笔</span></button>
+    ${tabBtn(['stats','统计'])}${tabBtn(['mine','我的'])}`;
   $$('#tabNav button[data-tab]').forEach(b=>b.addEventListener('click',()=>setTab(b.dataset.tab)));
   $('#quickFab').addEventListener('click',()=>{
     window.scrollTo({top:0,behavior:'smooth'});
@@ -238,21 +243,28 @@ function renderTabs(){
   });
   $$('.page').forEach(p=>p.classList.toggle('active',p.dataset.page===ui.tab));
 }
+function eyeIcon(hidden){
+  return hidden
+    ? '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.9A9.8 9.8 0 0 1 12 5.8c5 0 8.7 3.9 10 6.2a13.6 13.6 0 0 1-2.7 3.4M6.6 6.9A13.4 13.4 0 0 0 2 12c1.3 2.3 5 6.2 10 6.2 1.5 0 2.9-.3 4.1-.9"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>'
+    : '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12c1.3-2.3 5-6.2 10-6.2S20.7 9.7 22 12c-1.3 2.3-5 6.2-10 6.2S3.3 14.3 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+}
 function renderHero(){
   const t=computeTotals(),risk=computeRisk(t),trend=trendPoints();
   const heroEl=$('#hero');
-  // Mainstream layout proposal: the full net-worth hero lives on 总览 only.
-  // Other tabs get a one-line strip so their own content starts high.
-  if(ui.tab!=='overview'){
+  // Brief: the full net-worth hero lives on 首页. 交易/统计/我的 get a
+  // one-line strip; 记一笔 hides it so the entry form owns the screen.
+  if(ui.tab==='add'){heroEl.style.display='none';return;}
+  heroEl.style.display='';
+  if(ui.tab!=='home'){
     const withModeSlim=state.settings.netMode==='with';
     heroEl.classList.add('hero-slim');
     heroEl.innerHTML=`
     <button class="hero-slim-row" id="heroSlimBtn" aria-label="查看净资产总览">
       <span class="hero-slim-lbl">${withModeSlim?'净资产（含不动）':'可用净资产（不含不动）'}</span>
-      <span class="font-ledger hero-slim-val">${yuan(withModeSlim?t.net:t.availableNet)}</span>
+      <span class="font-ledger hero-slim-val">${amt(withModeSlim?t.net:t.availableNet)}</span>
       <span class="dim" aria-hidden="true">›</span>
     </button>`;
-    $('#heroSlimBtn').addEventListener('click',()=>setTab('overview'));
+    $('#heroSlimBtn').addEventListener('click',()=>setTab('home'));
     return;
   }
   heroEl.classList.remove('hero-slim');
@@ -262,7 +274,7 @@ function renderHero(){
   const illiqPct=t.totalAssets>0?100-availPct:0;
   $('#hero').innerHTML=`
     <div class="hero-top">
-      <p class="hero-eyebrow">净资产 · NET WORTH</p>
+      <div class="hero-eyebrow-row"><p class="hero-eyebrow">净资产 · NET WORTH</p><button class="eye-btn" id="eyeToggle" aria-label="${state.settings.hideAmounts?'显示金额':'隐藏金额'}" aria-pressed="${state.settings.hideAmounts}">${eyeIcon(state.settings.hideAmounts)}</button></div>
       <div class="seg" role="group" aria-label="净资产口径切换">
         <button data-nw="with" aria-pressed="${withMode}" aria-label="净资产口径：含不动资产">含不动资产</button>
         <button data-nw="without" aria-pressed="${!withMode}" aria-label="净资产口径：不含不动资产">不含不动资产</button>
@@ -270,22 +282,22 @@ function renderHero(){
     </div>
     <div>
       <p class="hero-label">${withMode?'净资产（含不动资产）':'可用净资产（不含不动资产）'}</p>
-      <p class="font-ledger hero-num">${yuan(withMode?t.net:t.availableNet)}</p>
-      <p class="hero-sub">${withMode?`总资产 ${yuan(t.totalAssets)} − 总负债 ${yuan(t.totalLiab)}`:`可用资产 ${yuan(t.available)} − 总负债 ${yuan(t.totalLiab)}`}${withMode&&trend.length>=2?` · 较上月 ${trendDelta>=0?'+':'−'}${yuan(Math.abs(trendDelta))}`:''}</p>
+      <p class="font-ledger hero-num">${amt(withMode?t.net:t.availableNet)}</p>
+      <p class="hero-sub">${withMode?`总资产 ${amt(t.totalAssets)} − 总负债 ${amt(t.totalLiab)}`:`可用资产 ${amt(t.available)} − 总负债 ${amt(t.totalLiab)}`}${withMode&&trend.length>=2?` · 较上月 ${trendDelta>=0?'+':'−'}${amt(Math.abs(trendDelta))}`:''}</p>
     </div>
     <div class="hero-grid">
       <div class="hero-split">
-        <div class="split-row"><span class="lbl">总资产（可用 + 不动）</span><span class="font-ledger val">${yuan(t.totalAssets)}</span></div>
+        <div class="split-row"><span class="lbl">总资产（可用 + 不动）</span><span class="font-ledger val">${amt(t.totalAssets)}</span></div>
         <div class="split-bar" role="img" aria-label="总资产构成：可用资产占 ${availPct}%，不动资产占 ${illiqPct}%"><i style="width:${availPct}%;background:var(--accent)"></i><i style="width:${illiqPct}%;background:var(--accent2)"></i></div>
         <div class="split-cols">
-          <div><p class="lbl"><span class="dot" style="background:var(--accent)"></span>可用资产 · 能直接花</p><p class="font-ledger val">${yuan(t.available)}</p><p class="pct">占总资产 ${availPct}%</p></div>
-          <div><p class="lbl"><span class="dot" style="background:var(--accent2)"></span>不动资产 · 不能直接花</p><p class="font-ledger val">${yuan(t.illiquid)}</p><p class="pct">占总资产 ${illiqPct}%</p></div>
+          <div><p class="lbl"><span class="dot" style="background:var(--accent)"></span>可用资产 · 能直接花</p><p class="font-ledger val">${amt(t.available)}</p><p class="pct">占总资产 ${availPct}%</p></div>
+          <div><p class="lbl"><span class="dot" style="background:var(--accent2)"></span>不动资产 · 不能直接花</p><p class="font-ledger val">${amt(t.illiquid)}</p><p class="pct">占总资产 ${illiqPct}%</p></div>
         </div>
       </div>
       <div class="hero-minis">
-        <div class="mini"><p class="lbl">本月收入</p><p class="font-ledger val">${yuan(t.monthIncome)}</p></div>
-        <div class="mini"><p class="lbl">本月支出</p><p class="font-ledger val">${yuan(t.monthExpense)}</p></div>
-        <div class="mini"><p class="lbl">储蓄率</p><p class="font-ledger val">${t.monthIncome>0?`${t.savingsRate}%`:'—'}</p></div>
+        <div class="mini"><p class="lbl">本月收入</p><p class="font-ledger val">${amt(t.monthIncome)}</p></div>
+        <div class="mini"><p class="lbl">本月支出</p><p class="font-ledger val">${amt(t.monthExpense)}</p></div>
+        <div class="mini"><p class="lbl">本月结余</p><p class="font-ledger val ${t.monthNet<0?'danger-text':''}">${amt(t.monthNet)}</p></div>
       </div>
     </div>
     <button class="risk-btn" id="heroRiskBtn" aria-label="查看风控详情">
@@ -293,92 +305,161 @@ function renderHero(){
       <span class="font-ledger val">${risk.score} 分 ${risk.openAlerts>0?`· ${risk.openAlerts} 条预警待处理`:''} <span class="dim">›</span></span>
     </button>`;
   $$('#hero [data-nw]').forEach(b=>b.addEventListener('click',()=>{state.settings.netMode=b.dataset.nw;persist();}));
-  $('#heroRiskBtn').addEventListener('click',()=>setTab('risk'));
+  const eye=$('#eyeToggle');
+  if(eye)eye.addEventListener('click',()=>{state.settings.hideAmounts=!state.settings.hideAmounts;persist();});
+  $('#heroRiskBtn').addEventListener('click',()=>setTab('mine'));
 }
 function budgetBarHTML(pct){
   const bg=pct>=90?'var(--danger)':pct>=70?'var(--warn)':'var(--accent)';
   return `<div class="bar"><i style="width:${pct}%;background:${bg}"></i></div>`;
 }
-function renderOverview(){
-  const t=computeTotals(),risk=computeRisk(t),trend=trendPoints();
+function renderHome(){
+  const t=computeTotals(),trend=trendPoints();
   const trendDelta=trend.length>=2?trend[trend.length-1].netWorthCents-trend[trend.length-2].netWorthCents:0;
   const budget=Number(state.settings.monthlyBudgetCents)||0;
   const budgetPct=budget>0?Math.min(100,Math.round((t.monthExpense/budget)*100)):0;
-  const emgPct=t.emergencyTarget>0?Math.min(100,Math.round((t.liquid/t.emergencyTarget)*100)):0;
-  const viewMonth=ui.flowMonth,viewStats=monthStats(viewMonth);
-  const alloc=ASSET_CATS.map(c=>({cat:c,sum:state.assets.filter(a=>a.kind==='asset'&&a.category===c).reduce((s,a)=>s+Number(a.amountCents||0),0)})).filter(x=>x.sum>0).sort((a,b)=>b.sum-a.sum);
   const trendMax=Math.max(1,...trend.map(p=>p.netWorthCents)),trendMin=Math.min(0,...trend.map(p=>p.netWorthCents));
   const recent=[...state.transactions].sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(Number(b.seq)||0)-(Number(a.seq)||0)).slice(0,5);
+  $('#page-home').innerHTML=`
+  <div class="grid">
+    <section class="card span7">
+      <div class="row-between"><h2>本月预算</h2><span class="dim">${budget>0?`已用 ${budgetPct}%`:'未设置'}</span></div>
+      ${budget>0?`${budgetBarHTML(budgetPct)}<p class="muted-text">已花 ${amt(t.monthExpense)} / 预算 ${amt(budget)}，还剩 ${amt(Math.max(0,budget-t.monthExpense))}</p>`:`<p class="muted-text">去「我的」页底部设置月度预算，超支会更直观。</p>`}
+      <p style="font-size:13px;margin-top:4px">本月结余 <b class="${t.monthNet>=0?'ok-text':'danger-text'}">${amt(t.monthNet)}</b> · 可用资产 ${amt(t.available)}</p>
+    </section>
+    <section class="card span7">
+      <div class="row-between"><h2>净资产趋势 <span style="font-size:12px;font-weight:400;color:var(--dim)">（含不动资产口径 · 趋势为估算值）</span></h2>${trend.length>=2?`<span class="dim ${trendDelta>=0?'good':'bad'}" style="font-size:12px;font-weight:500">较上月 ${trendDelta>=0?'+':'−'}${amt(Math.abs(trendDelta))}</span>`:''}</div>
+      ${trend.length===0?'<p class="muted-text">暂无趋势数据。</p>':trend.length===1?`<p class="muted-text">${ymLabel(trend[0].month)}净资产 ${amt(trend[0].netWorthCents)}。从这个月起每月自动记录，往后就能看到曲线了。</p>`:`
+      <div class="trend" role="img" aria-label="近 ${trend.length} 个月净资产走势，最新 ${amt(trend[trend.length-1].netWorthCents)}">
+        ${trend.map((p,i)=>{const h=Math.max(6,Math.round(((p.netWorthCents-trendMin)/Math.max(1,trendMax-trendMin))*100));const isLast=i===trend.length-1;const showVal=isLast||i===0||p.netWorthCents===trendMax;return `<div class="trend-col"><span class="tval">${showVal?amtShort(p.netWorthCents):''}</span><div class="tbar ${isLast?'last':''}" style="height:${h*0.72}px;background:${isLast?'var(--accent)':'var(--accent2)'}"></div><span class="tmon">${Number(p.month.slice(5))}月</span></div>`;}).join('')}
+      </div>`}
+    </section>
+    <section class="span7">
+      <div class="sec-head"><h2>最近交易</h2><button id="gotoTx">全部 ›</button></div>
+      <div class="list-card" style="margin-top:8px">${recent.length===0?'<p class="empty">暂无交易，点底部「记一笔」记第一笔。</p>':recent.map(tx=>txRowHTML(tx,false)).join('')}</div>
+    </section>
+  </div>`;
+  $('#gotoTx').addEventListener('click',()=>setTab('tx'));
+}
+function renderStats(){
+  const t=computeTotals();
+  const cur=monthNow();
+  const viewMonth=ui.flowMonth,viewStats=monthStats(viewMonth);
+  const budget=Number(state.settings.monthlyBudgetCents)||0;
+  const budgetPct=budget>0?Math.min(100,Math.round((t.monthExpense/budget)*100)):0;
+  const emgPct=t.emergencyTarget>0?Math.min(100,Math.round((t.liquid/t.emergencyTarget)*100)):0;
+  const alloc=ASSET_CATS.map(c=>({cat:c,sum:state.assets.filter(a=>a.kind==='asset'&&a.category===c).reduce((s,a)=>s+Number(a.amountCents||0),0)})).filter(x=>x.sum>0).sort((a,b)=>b.sum-a.sum);
+  // Monthly income vs expense, last 6 months; tap a month for its detail.
+  const cmp=[5,4,3,2,1,0].map(i=>monthShift(cur,-i)).map(m=>({m,...monthStats(m)}));
+  const cmpMax=Math.max(1,...cmp.flatMap(x=>[x.income,x.expense]));
+  // Yearly view from the same transaction data.
+  const year=cur.slice(0,4);
+  const yearMonths=Array.from({length:12},(_,i)=>`${year}-${String(i+1).padStart(2,'0')}`);
+  const yStats=yearMonths.map(m=>({m,...monthStats(m)}));
+  const yInc=yStats.reduce((s,x)=>s+x.income,0),yExp=yStats.reduce((s,x)=>s+x.expense,0);
+  const yMax=Math.max(1,...yStats.map(x=>x.expense));
+  // Category spending ranking for the viewed month.
+  const monthTxs=state.transactions.filter(tx=>tx.date&&tx.date.slice(0,7)===viewMonth);
+  const expByCat=new Map();
+  for(const tx of monthTxs)if(tx.type==='expense')expByCat.set(tx.category,(expByCat.get(tx.category)||0)+Number(tx.amountCents||0));
+  const expEntries=[...expByCat.entries()].sort((a,b)=>b[1]-a[1]);
+  const maxExp=expEntries[0]?expEntries[0][1]:1;
+  const budgetByCat=new Map(state.budgets.map(b=>[b.category,b]));
   const budgetRows=state.budgets.map(b=>{
     const spent=state.transactions.filter(x=>x.type==='expense'&&x.date&&x.date.slice(0,7)===viewMonth&&x.category===b.category).reduce((s,x)=>s+Number(x.amountCents||0),0);
     const pct=b.amountCents>0?Math.min(100,Math.round((spent/b.amountCents)*100)):0;
     const over=spent>b.amountCents;
-    return `<div class="cat-budget"><div class="top"><span class="cat">${esc(b.category)}</span><span class="vals ${over?'over':''}">${yuan(spent)} / ${yuan(b.amountCents)}${over?` · 超了 ${yuan(spent-b.amountCents)}`:''}</span><span class="spacer"></span><button data-budget-edit="${b.id}" aria-label="修改 ${esc(b.category)} 预算">改</button><button class="x" data-budget-del="${b.id}" aria-label="删除 ${esc(b.category)} 预算">×</button></div><div class="bar thin"><i style="width:${pct}%;background:${over?'var(--danger)':pct>=80?'var(--warn)':'var(--accent)'}"></i></div></div>`;
+    return `<div class="cat-budget"><div class="top"><span class="cat">${esc(b.category)}</span><span class="vals ${over?'over':''}">${amt(spent)} / ${amt(b.amountCents)}${over?` · 超了 ${amt(spent-b.amountCents)}`:''}</span><span class="spacer"></span><button data-budget-edit="${b.id}" aria-label="修改 ${esc(b.category)} 预算">改</button><button class="x" data-budget-del="${b.id}" aria-label="删除 ${esc(b.category)} 预算">×</button></div><div class="bar thin"><i style="width:${pct}%;background:${over?'var(--danger)':pct>=80?'var(--warn)':'var(--accent)'}"></i></div></div>`;
   }).join('');
-  $('#page-overview').innerHTML=`
-  <div class="grid">
-    <section class="card span7">
-      <div class="row-between"><h2>本月预算</h2><span class="dim">${budget>0?`已用 ${budgetPct}%`:'未设置'}</span></div>
-      ${budget>0?`${budgetBarHTML(budgetPct)}<p class="muted-text">已花 ${yuan(t.monthExpense)} / 预算 ${yuan(budget)}，还剩 ${yuan(Math.max(0,budget-t.monthExpense))}</p>`:`<p class="muted-text">去「风控」页底部设置月度预算，超支会更直观。</p>`}
-      <p style="font-size:13px;margin-top:4px">本月结余 <b class="${t.monthNet>=0?'ok-text':'danger-text'}">${yuan(t.monthNet)}</b> · 可用资产 ${yuan(t.available)}</p>
+  const nextDisabled=viewMonth>=cur;
+  $('#page-stats').innerHTML=`
+  <div class="stack">
+    <section class="card card-sm">
+      <div class="row-between"><h2>收支对比</h2><span class="dim">近 6 个月 · 点月份看明细</span></div>
+      <div class="cmp" role="group" aria-label="近 6 个月收入支出对比">
+        ${cmp.map(x=>`<button type="button" class="cmp-col ${x.m===cur?'cur':''}" data-cmp-month="${x.m}" aria-label="查看 ${ymLabel(x.m)} 交易，收入 ${amt(x.income)}，支出 ${amt(x.expense)}">
+          <span class="cmp-val">${amtShort(Math.max(x.income,x.expense))}</span>
+          <span class="cmp-bars"><span class="cmp-bar inc" style="height:${Math.max(2,Math.round((x.income/cmpMax)*88))}px"></span><span class="cmp-bar exp" style="height:${Math.max(2,Math.round((x.expense/cmpMax)*88))}px"></span></span>
+          <span class="cmp-mon">${Number(x.m.slice(5))}月</span>
+        </button>`).join('')}
+      </div>
+      <div class="chart-legend"><span><span class="dot" style="background:var(--ok)"></span>收入</span><span><span class="dot" style="background:var(--danger)"></span>支出</span></div>
     </section>
-    <div class="span5"><section class="card card-sm" id="catBudgetCard">
-      <div class="row-between"><h2>分类预算</h2><span class="dim">${ymLabel(viewMonth)}支出</span></div>
-      ${state.budgets.length===0?'<p class="muted-text">还没给分类设预算。下面选一个分类填金额，比如餐饮 800 元，超了会在这里标红、风控页也会提醒。</p>':''}
-      ${budgetRows}
-      <form class="budget-form" id="catBudgetForm" style="scroll-margin-top:96px">
-        <select name="category" aria-label="预算分类">${EXP_CATS.map(c=>`<option>${c}</option>`).join('')}</select>
-        <input name="amount" type="number" inputmode="decimal" min="0" step="0.01" placeholder="每月预算（元）" aria-label="分类预算金额">
-        <button type="submit" aria-label="保存分类预算">设定</button>
-      </form>
-      <p class="err hidden" id="catBudgetErr"></p>
-    </section></div>
-    <section class="card span7">
-      <div class="row-between"><h2>净资产趋势 <span style="font-size:12px;font-weight:400;color:var(--dim)">（含不动资产口径 · 趋势为估算值）</span></h2>${trend.length>=2?`<span class="dim ${trendDelta>=0?'good':'bad'}" style="font-size:12px;font-weight:500">较上月 ${trendDelta>=0?'+':'−'}${yuan(Math.abs(trendDelta))}</span>`:''}</div>
-      ${trend.length===0?'<p class="muted-text">暂无趋势数据。</p>':trend.length===1?`<p class="muted-text">${ymLabel(trend[0].month)}净资产 ${yuan(trend[0].netWorthCents)}。从这个月起每月自动记录，往后就能看到曲线了。</p>`:`
-      <div class="trend" role="img" aria-label="近 ${trend.length} 个月净资产走势，最新 ${yuan(trend[trend.length-1].netWorthCents)}">
-        ${trend.map((p,i)=>{const h=Math.max(6,Math.round(((p.netWorthCents-trendMin)/Math.max(1,trendMax-trendMin))*100));const isLast=i===trend.length-1;return `<div class="trend-col"><span class="tval">${yuanShort(p.netWorthCents)}</span><div class="tbar ${isLast?'last':''}" style="height:${h*0.72}px;background:${isLast?'var(--accent)':'var(--accent2)'}"></div><span class="tmon">${Number(p.month.slice(5))}月</span></div>`;}).join('')}
-      </div>`}
+    <section class="card card-sm">
+      <div class="row-between"><h2>${year} 年统计</h2><span class="dim">点月份看明细</span></div>
+      <div class="month-stats">
+        <div><p class="font-ledger v inc">${amt(yInc)}</p><p class="l">今年收入</p></div>
+        <div><p class="font-ledger v">${amt(yExp)}</p><p class="l">今年支出</p></div>
+        <div><p class="font-ledger v ${yInc-yExp<0?'neg':''}">${amt(yInc-yExp)}</p><p class="l">今年结余</p></div>
+      </div>
+      <div class="year-bars" role="group" aria-label="${year} 年每月支出">
+        ${yStats.map(x=>`<button type="button" class="year-col ${x.m===cur?'cur':''}" data-year-month="${x.m}" ${x.m>cur?'disabled':''} aria-label="查看 ${ymLabel(x.m)} 交易，支出 ${amt(x.expense)}">
+          <span class="year-bar" style="height:${Math.max(2,Math.round((x.expense/yMax)*56))}px"></span>
+          <span class="year-mon">${Number(x.m.slice(5))}</span>
+        </button>`).join('')}
+      </div>
+      <p class="muted-text">柱子是每月支出，蓝色是本月。</p>
+    </section>
+    <section class="card card-sm">
+      <div class="month-switch">
+        <button id="statsMonthPrev" aria-label="上一个月">‹ 上月</button>
+        <h2 class="font-ledger ym">${ymLabel(viewMonth)}</h2>
+        <button id="statsMonthNext" ${nextDisabled?'disabled':''} aria-label="下一个月">下月 ›</button>
+      </div>
+      <div class="month-stats">
+        <div><p class="font-ledger v inc">${amt(viewStats.income)}</p><p class="l">收入</p></div>
+        <div><p class="font-ledger v">${amt(viewStats.expense)}</p><p class="l">支出</p></div>
+        <div><p class="font-ledger v ${viewStats.balance<0?'neg':''}">${amt(viewStats.balance)}</p><p class="l">结余</p></div>
+      </div>
+    </section>
+    <section class="card card-sm">
+      <h3>${ymLabel(viewMonth)}分类消费排行</h3>
+      ${expEntries.length===0?'<p class="muted-text">这个月还没有支出记录。</p>':expEntries.map(([c,v])=>{const b=budgetByCat.get(c);const over=b?v>b.amountCents:false;return `<div class="expbar-row"><div class="top"><span>${esc(c)}${b?` <span class="dim">· 预算 ${amt(b.amountCents)}</span>`:''}</span><span class="${over?'over':''}" style="font-weight:500">${amt(v)} <span class="dim">${viewStats.expense>0?Math.round((v/viewStats.expense)*100):0}%</span>${over?' · 已超支':''}</span></div><div class="bar thinner"><i style="width:${(v/maxExp)*100}%;background:${over?'var(--danger)':'var(--accent)'}"></i></div></div>`;}).join('')}
+    </section>
+    <section class="card card-sm" id="catBudgetCard">
+      <div class="row-between"><h2>预算分析</h2><span class="dim">${budget>0?`总预算已用 ${budgetPct}%`:'未设置总预算'}</span></div>
+      ${budget>0?`${budgetBarHTML(budgetPct)}<p class="muted-text">本月已花 ${amt(t.monthExpense)} / 预算 ${amt(budget)}，还剩 ${amt(Math.max(0,budget-t.monthExpense))}</p>`:`<p class="muted-text">去「我的」页底部设置月度总预算。</p>`}
+      <div class="divider">
+        <div class="row-between"><h3>分类预算</h3><span class="dim">${ymLabel(viewMonth)}支出</span></div>
+        ${state.budgets.length===0?'<p class="muted-text">还没给分类设预算。下面选一个分类填金额，比如餐饮 800 元，超了会在这里标红、自动提醒里也会出现。</p>':''}
+        ${budgetRows}
+        <form class="budget-form" id="catBudgetForm" style="scroll-margin-top:96px">
+          <select name="category" aria-label="预算分类">${EXP_CATS.map(c=>`<option>${c}</option>`).join('')}</select>
+          <input name="amount" type="number" inputmode="decimal" min="0" step="0.01" placeholder="每月预算（元）" aria-label="分类预算金额">
+          <button type="submit" aria-label="保存分类预算">设定</button>
+        </form>
+        <p class="err hidden" id="catBudgetErr"></p>
+      </div>
       <div class="divider">
         <div class="row-between"><h3>应急金</h3><span class="dim" style="font-size:12px">目标 ${state.settings.emergencyMonths} 个月</span></div>
-        ${t.emergencyTarget>0?`<div class="bar"><i style="width:${emgPct}%;background:${t.emergencyGap>0?'var(--warn)':'var(--ok)'}"></i></div><p class="muted-text">目标 ${yuan(t.emergencyTarget)}（近 3 个月平均月支出 ${yuan(t.avgMonthlyExpense)} × ${state.settings.emergencyMonths} 个月），现有可用资产 ${yuan(t.available)}，${t.emergencyGap>0?`还差 <b class="warn-text">${yuan(t.emergencyGap)}</b>`:'<b class="ok-text">已达标 ✓</b>'}</p>`:'<p class="muted-text">还没有支出记录，有了月支出后这里会算出应急金目标和缺口。</p>'}
+        ${t.emergencyTarget>0?`<div class="bar"><i style="width:${emgPct}%;background:${t.emergencyGap>0?'var(--warn)':'var(--ok)'}"></i></div><p class="muted-text">目标 ${amt(t.emergencyTarget)}（近 3 个月平均月支出 ${amt(t.avgMonthlyExpense)} × ${state.settings.emergencyMonths} 个月），现有可用资产 ${amt(t.available)}，${t.emergencyGap>0?`还差 <b class="warn-text">${amt(t.emergencyGap)}</b>`:'<b class="ok-text">已达标 ✓</b>'}</p>`:'<p class="muted-text">还没有支出记录，有了月支出后这里会算出应急金目标和缺口。</p>'}
       </div>
     </section>
-    <section class="card span5">
+    <section class="card card-sm">
       <h2>资产配置</h2>
-      ${alloc.length===0?'<p class="muted-text">还没有资产记录。去「资产」页添加你的银行卡、现金、基金等。</p>':`
+      ${alloc.length===0?'<p class="muted-text">还没有资产记录。去「我的」页添加你的银行卡、现金、基金等。</p>':`
       <div class="alloc-bar">${alloc.map((a,i)=>`<i style="width:${(a.sum/Math.max(1,t.totalAssets))*100}%;background:${ALLOC_COLORS[i%ALLOC_COLORS.length]}"></i>`).join('')}</div>
-      ${alloc.map((a,i)=>`<div class="alloc-row"><span class="dot" style="background:${ALLOC_COLORS[i%ALLOC_COLORS.length]}"></span><span class="grow">${esc(a.cat)}</span><span class="pct">${t.totalAssets>0?Math.round((a.sum/t.totalAssets)*100):0}%</span><span class="amt">${yuan(a.sum)}</span></div>`).join('')}`}
-    </section>
-    <section class="span7">
-      <div class="sec-head"><h2>最近流水</h2><button id="gotoFlow">全部 ›</button></div>
-      <div class="list-card" style="margin-top:8px">${recent.length===0?'<p class="empty">暂无流水，在「流水」页记第一笔。</p>':recent.map(tx=>txRowHTML(tx,false)).join('')}</div>
-    </section>
-    <section class="card span5">
-      <h2>风险快照</h2>
-      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:12px;text-align:center">
-        <div><p class="font-ledger" style="font-size:20px;font-weight:600">${risk.debtRatio}%</p><p style="font-size:11px;color:var(--dim)">负债率</p></div>
-        <div><p class="font-ledger" style="font-size:20px;font-weight:600">${risk.emergencyMonths} 月</p><p style="font-size:11px;color:var(--dim)">应急金覆盖</p></div>
-        <div><p class="font-ledger" style="font-size:20px;font-weight:600">${risk.maxShare}%</p><p style="font-size:11px;color:var(--dim)">最大单项占比</p></div>
-      </div>
-      ${t.emergencyGap>0?`<p style="font-size:13px;color:var(--warn);margin-top:12px">应急金还差 ${yuan(t.emergencyGap)}（目标 ${yuan(t.emergencyTarget)}）</p>`:''}
-      ${(risk.dangerSecs>0||risk.openAlerts>0)?`<p style="font-size:13px;color:var(--danger);margin-top:8px">⚠ ${risk.dangerSecs>0?`${risk.dangerSecs} 个账号处于危险状态；`:''}${risk.openAlerts>0?`${risk.openAlerts} 条预警未处理`:''}</p>`:''}
+      ${alloc.map((a,i)=>`<div class="alloc-row"><span class="dot" style="background:${ALLOC_COLORS[i%ALLOC_COLORS.length]}"></span><span class="grow">${esc(a.cat)}</span><span class="pct">${t.totalAssets>0?Math.round((a.sum/t.totalAssets)*100):0}%</span><span class="amt">${amt(a.sum)}</span></div>`).join('')}`}
     </section>
   </div>`;
-  $('#gotoFlow').addEventListener('click',()=>setTab('flow'));
+  const gotoMonth=m=>{ui.flowMonth=m;state.settings.selectedMonth=m;persist();setTab('tx');};
+  $$('#page-stats [data-cmp-month]').forEach(b=>b.addEventListener('click',()=>gotoMonth(b.dataset.cmpMonth)));
+  $$('#page-stats [data-year-month]').forEach(b=>b.addEventListener('click',()=>gotoMonth(b.dataset.yearMonth)));
+  $('#statsMonthPrev').addEventListener('click',()=>{ui.flowMonth=monthShift(ui.flowMonth,-1);state.settings.selectedMonth=ui.flowMonth;persist();});
+  $('#statsMonthNext').addEventListener('click',()=>{if(ui.flowMonth<monthNow()){ui.flowMonth=monthShift(ui.flowMonth,1);state.settings.selectedMonth=ui.flowMonth;persist();}});
   const cbForm=$('#catBudgetForm');
   cbForm.addEventListener('submit',e=>{
     e.preventDefault();
-    const d=new FormData(cbForm),amt=parseFloat(d.get('amount'));
+    const d=new FormData(cbForm),amtV=parseFloat(d.get('amount'));
     const errEl=$('#catBudgetErr');
-    if(!amt||amt<=0){errEl.textContent='请填写预算金额';errEl.classList.remove('hidden');return;}
-    const cents=Math.round(amt*100),cat=d.get('category');
+    if(!amtV||amtV<=0){errEl.textContent='请填写预算金额';errEl.classList.remove('hidden');return;}
+    const cents=Math.round(amtV*100),cat=d.get('category');
     const old=state.budgets.find(b=>b.category===cat);
     if(old)old.amountCents=cents;else state.budgets.push({id:newId(),category:cat,amountCents:cents});
     persist();
   });
-  $$('#page-overview [data-budget-del]').forEach(b=>b.addEventListener('click',()=>{state.budgets=state.budgets.filter(x=>String(x.id)!==String(b.dataset.budgetDel));persist();}));
-  $$('#page-overview [data-budget-edit]').forEach(b=>b.addEventListener('click',()=>{
+  $$('#page-stats [data-budget-del]').forEach(b=>b.addEventListener('click',()=>{state.budgets=state.budgets.filter(x=>String(x.id)!==String(b.dataset.budgetDel));persist();}));
+  $$('#page-stats [data-budget-edit]').forEach(b=>b.addEventListener('click',()=>{
     const item=state.budgets.find(x=>String(x.id)===String(b.dataset.budgetEdit));if(!item)return;
     cbForm.elements.category.value=item.category;cbForm.elements.amount.value=(item.amountCents/100).toFixed(2);
     cbForm.scrollIntoView({behavior:'smooth',block:'center'});
@@ -403,7 +484,7 @@ const CAT_BADGE={
   '消费贷':['rgba(255,149,0,.16)','#C93400'],'其他负债':['rgba(142,142,147,.16)','#636366']
 };
 function badgeStyle(cat){const c=CAT_BADGE[cat]||CAT_BADGE['其他'];return `background:${c[0]};color:${c[1]}`;}
-function txRowHTML(tx,actions){
+function txRowHTML(tx,actions,opts){
   const isTransfer=tx.type==='transfer';
   const title=isTransfer?(tx.note||'内部转账'):(tx.note||tx.category);
   const label=txAccountLabel(tx);
@@ -412,8 +493,8 @@ function txRowHTML(tx,actions){
   return `<div class="txrow">
     <span class="circle ${cls}" style="${badgeStyle(tx.category)}">${esc(circle)}</span>
     <div class="main"><p class="title"><span class="tname">${esc(title)}</span>${label?`<span class="dim tx-label">· ${esc(label)}</span>`:''}</p>
-    <p class="sub">${esc(tx.date)} · ${esc(tx.category)}${tx.accountId?' <span class="nowrap">· 已联动余额</span>':''}</p></div>
-    <span class="amt ${tx.type==='income'?'inc':isTransfer?'tr':''}">${isTransfer?'':tx.type==='income'?'+':'−'}${yuan(tx.amountCents)}</span>
+    <p class="sub">${opts&&opts.hideDate?'':`${esc(tx.date)} · `}${esc(tx.category)}${tx.accountId?' <span class="nowrap">· 已联动余额</span>':''}</p></div>
+    <span class="amt ${tx.type==='income'?'inc':isTransfer?'tr':''}">${isTransfer?'':tx.type==='income'?'+':'−'}${amt(tx.amountCents)}</span>
     ${actions?`<button class="link-btn" data-tx-edit="${tx.id}" aria-label="编辑流水 ${esc(tx.note||tx.category)}">编辑</button><button class="x-btn" data-tx-del="${tx.id}" aria-label="删除流水 ${esc(tx.note||tx.category)}">×</button>`:''}
   </div>`;
 }
@@ -435,7 +516,7 @@ function renderAssets(){
     const availSum=list.filter(a=>a.liquidity!=='illiquid').reduce((s,a)=>s+Number(a.amountCents||0),0);
     const illSum=sum-availSum;
     return `<section>
-      <div class="sec-head"><h3>${label}</h3><span class="dim">${k==='asset'?`可用 ${yuan(availSum)} · 不动 ${yuan(illSum)} · 共 ${yuan(sum)}`:yuan(sum)}</span></div>
+      <div class="sec-head"><h3>${label}</h3><span class="dim">${k==='asset'?`可用 ${amt(availSum)} · 不动 ${amt(illSum)} · 共 ${amt(sum)}`:amt(sum)}</span></div>
       <div class="list-card" style="margin-top:8px">
         ${list.length===0?'<p class="empty">暂无记录</p>':list.map(a=>{
           const isFund=k==='asset'&&a.category==='基金';
@@ -444,7 +525,7 @@ function renderAssets(){
           return `<div class="asset-row">
           <span class="circle" style="${badgeStyle(a.category)}">${esc(String(a.name||a.category).slice(0,1))}</span>
           <div class="main"><p class="name">${esc(a.name)}</p><p class="sub">${esc(a.category)}${k==='asset'?` · ${a.liquidity==='illiquid'?'不动':'可用'}`:''}${a.institution?` · ${esc(a.institution)}`:''}${fundLine}${a.note?` · ${esc(a.note)}`:''}</p></div>
-          <span class="amt ${k==='liability'?'liab':''}">${yuan(a.amountCents)}</span>
+          <span class="amt ${k==='liability'?'liab':''}">${amt(a.amountCents)}</span>
           ${isFund?`<button class="fund-btn" data-fund-sync="${a.id}" ${ui.fundSyncing===a.id?'disabled':''} aria-label="同步 ${esc(a.name)} 基金净值">${ui.fundSyncing===a.id?'同步中…':'同步净值'}</button>`:''}
           <button class="link-btn" data-asset-edit="${a.id}" aria-label="编辑 ${esc(a.name)}">编辑</button>
           <button class="x-btn" data-asset-del="${a.id}" aria-label="删除 ${esc(a.name)}">×</button>
@@ -453,9 +534,9 @@ function renderAssets(){
       </div>
     </section>`;
   }).join('');
-  $('#page-assets').innerHTML=`
+  $('#mineAssets').innerHTML=`
   <div class="stack">
-    <p class="note-text">余额已和流水联动：在「流水」页记账时选这个账户，收入自动加、支出自动减，删流水自动回滚。这里仍可手动改余额对账。</p>
+    <p class="note-text">余额已和流水联动：在「记一笔」页记账时选这个账户，收入自动加、支出自动减，删流水自动回滚。这里仍可手动改余额对账。</p>
     ${assetNotice?`<p class="accent-text" style="font-size:13px;padding:0 4px">${esc(assetNotice)}</p>`:''}
     <button class="btn-accent full" id="assetAddBtn" aria-label="添加资产或负债" style="border-radius:14px;padding:12px">＋ 添加资产 / 负债</button>
     ${show?`<form class="card scroll-mt" id="assetForm">
@@ -526,19 +607,24 @@ function renderAssets(){
       else state.assets.push({id:newId(),...row,updatedAt:nextStamp()});
       ui.showAssetForm=false;ui.assetEditing=null;ui.assetDraft=null;
       persist();
+      showToast(ed?'已保存修改':'已添加');
     });
   }
-  $$('#page-assets [data-asset-edit]').forEach(b=>b.addEventListener('click',()=>{
+  $$('#mineAssets [data-asset-edit]').forEach(b=>b.addEventListener('click',()=>{
     ui.assetEditing=b.dataset.assetEdit;ui.showAssetForm=true;ui.assetDraft=null;ui.assetNotice='';renderAssets();
     const f=$('#assetForm');if(f)f.scrollIntoView({behavior:'smooth',block:'start'});
   }));
-  $$('#page-assets [data-asset-del]').forEach(b=>b.addEventListener('click',()=>{
+  $$('#mineAssets [data-asset-del]').forEach(b=>b.addEventListener('click',async()=>{
     const aid=b.dataset.assetDel;
+    const a=account(aid);if(!a)return;
+    const ok=await showConfirm({title:`删除「${a.name}」？`,body:`当前${a.kind==='liability'?'负债':'余额'} ${amt(a.amountCents)}。删除后，关联它的流水会变成未联动记录，历史流水本身保留。`,confirmText:'删除'});
+    if(!ok)return;
     if(ui.assetEditing&&String(ui.assetEditing)===String(aid)){ui.assetNotice='已删除正在编辑的记录，编辑已取消。';ui.assetEditing=null;ui.showAssetForm=false;ui.assetDraft=null;}
-    state.assets=state.assets.filter(a=>String(a.id)!==String(aid));
+    state.assets=state.assets.filter(x=>String(x.id)!==String(aid));
     persist();
+    showToast('已删除');
   }));
-  $$('#page-assets [data-fund-sync]').forEach(b=>b.addEventListener('click',()=>{syncFundNav(b.dataset.fundSync);}));
+  $$('#mineAssets [data-fund-sync]').forEach(b=>b.addEventListener('click',()=>{syncFundNav(b.dataset.fundSync);}));
 }
 function flowMonthStats(){const m=ui.flowMonth;const v=monthStats(m),p=monthStats(monthShift(m,-1));return {view:v,prev:p};}
 function diffLineHTML(cur,prev,label,invert){
@@ -546,7 +632,7 @@ function diffLineHTML(cur,prev,label,invert){
   const d=cur-prev;
   if(d===0)return `<span>${label}和上月一样</span>`;
   const good=invert?d<0:d>0;
-  return `<span>${label}比上月${d>0?'多':'少'} <b class="${good?'good':'bad'}">${yuan(Math.abs(d))}</b></span>`;
+  return `<span>${label}比上月${d>0?'多':'少'} <b class="${good?'good':'bad'}">${amt(Math.abs(d))}</b></span>`;
 }
 function filteredFlowList(){
   const monthTxs=state.transactions.filter(tx=>tx.date&&tx.date.slice(0,7)===ui.flowMonth);
@@ -559,23 +645,52 @@ function filteredFlowList(){
   ).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(Number(b.seq)||0)-(Number(a.seq)||0));
   return {monthTxs,list};
 }
+function dateGroupLabel(dateStr){
+  if(dateStr===todayStr())return '今天';
+  const y=new Date();y.setDate(y.getDate()-1);
+  const yStr=`${y.getFullYear()}-${String(y.getMonth()+1).padStart(2,'0')}-${String(y.getDate()).padStart(2,'0')}`;
+  if(dateStr===yStr)return '昨天';
+  const d=new Date(dateStr+'T00:00:00');
+  if(isNaN(d.getTime()))return dateStr;
+  return `${d.getMonth()+1}月${d.getDate()}日 周${'日一二三四五六'[d.getDay()]}`;
+}
 function renderFlowList(){
   const {monthTxs,list}=filteredFlowList();
   const el=$('#flowListWrap');
   if(!el)return;
-  const csvBtn=$('#flowCsv');if(csvBtn)csvBtn.disabled=list.length===0;
-  el.innerHTML=`<div class="list-card">${list.length===0?`<p class="empty">${monthTxs.length===0?'这个月还没有流水':'没有符合条件的流水，换个关键词试试'}</p>`:list.map(tx=>txRowHTML(tx,true)).join('')}</div>
-  <p class="dim" style="font-size:12px;text-align:right;margin-top:8px">${list.length} 笔</p>`;
+  if(list.length===0){
+    el.innerHTML=`<div class="list-card"><p class="empty">${monthTxs.length===0?'这个月还没有交易':'没有符合条件的交易，换个关键词试试'}</p></div>
+    <p class="dim" style="font-size:12px;text-align:right;margin-top:8px">0 笔</p>`;
+    return;
+  }
+  // Group by date (list is already date-desc, seq-desc): each header shows
+  // 今天/昨天/MM月DD日 周X plus that day's income/expense subtotal.
+  const groups=[];
+  for(const tx of list){
+    const g=groups[groups.length-1];
+    if(g&&g.date===tx.date)g.rows.push(tx);else groups.push({date:tx.date,rows:[tx]});
+  }
+  el.innerHTML=groups.map(g=>{
+    const inc=g.rows.filter(t=>t.type==='income').reduce((s,t)=>s+Number(t.amountCents||0),0);
+    const exp=g.rows.filter(t=>t.type==='expense').reduce((s,t)=>s+Number(t.amountCents||0),0);
+    const sub=[inc>0?`收 +${amt(inc)}`:'',exp>0?`支 −${amt(exp)}`:''].filter(Boolean).join(' · ');
+    return `<div class="date-head"><span>${esc(dateGroupLabel(g.date))}</span><span class="date-sub">${sub}</span></div>
+    <div class="list-card">${g.rows.map(tx=>txRowHTML(tx,true,{hideDate:true})).join('')}</div>`;
+  }).join('')+`<p class="dim" style="font-size:12px;text-align:right;margin-top:8px">${list.length} 笔</p>`;
   bindTxRowActions(el);
 }
 function bindTxRowActions(root){
   $$('[data-tx-edit]',root).forEach(b=>b.addEventListener('click',()=>startEditTx(b.dataset.txEdit)));
-  $$('[data-tx-del]',root).forEach(b=>b.addEventListener('click',()=>{
+  $$('[data-tx-del]',root).forEach(b=>b.addEventListener('click',async()=>{
     const t=state.transactions.find(x=>String(x.id)===String(b.dataset.txDel));
-    if(t)applyTx(t,-1);
-    if(ui.txEditing&&String(ui.txEditing)===String(b.dataset.txDel)){ui.txNotice='已删除正在编辑的流水，编辑已取消。';ui.txEditing=null;ui.txDraft=null;}
+    if(!t)return;
+    const ok=await showConfirm({title:'删除这笔交易？',body:`${t.date} · ${t.category} · ${amt(t.amountCents)}${t.note?` · ${t.note}`:''}。删除后关联账户余额会自动回滚。`,confirmText:'删除'});
+    if(!ok)return;
+    applyTx(t,-1);
+    if(ui.txEditing&&String(ui.txEditing)===String(b.dataset.txDel)){ui.txNotice='已删除正在编辑的交易，编辑已取消。';ui.txEditing=null;ui.txDraft=null;}
     state.transactions=state.transactions.filter(x=>String(x.id)!==String(b.dataset.txDel));
     persist();
+    showToast('已删除');
   }));
 }
 function txFormHTML(){
@@ -596,9 +711,9 @@ function txFormHTML(){
   // keeps the account/category the user already picked (S6).
   const assetId=useDraft&&'assetId' in td?td.assetId:(ed&&type===ed.type?ed.accountId:'');
   const toId=useDraft&&'toAccountId' in td?td.toAccountId:(ed&&type===ed.type?ed.toAccountId:'');
-  const opts=(withBalance,liabMark)=>state.assets.map(a=>`<option value="${a.id}" ${String(a.id)===String(withBalance)?'selected':''}>${esc(assetLabel(a,state.assets))}${a.kind==='liability'?liabMark:''} · ${yuan(a.amountCents)}</option>`).join('');
-  const assetOpts=state.assets.filter(a=>a.kind==='asset').map(a=>`<option value="${a.id}" ${String(a.id)===String(assetId)?'selected':''}>${esc(assetLabel(a,state.assets))} · ${yuan(a.amountCents)}</option>`).join('')
-    +state.assets.filter(a=>a.kind==='liability').map(a=>`<option value="${a.id}" ${String(a.id)===String(assetId)?'selected':''}>${esc(assetLabel(a,state.assets))}（负债）· ${yuan(a.amountCents)}</option>`).join('');
+  const opts=(withBalance,liabMark)=>state.assets.map(a=>`<option value="${a.id}" ${String(a.id)===String(withBalance)?'selected':''}>${esc(assetLabel(a,state.assets))}${a.kind==='liability'?liabMark:''} · ${amt(a.amountCents)}</option>`).join('');
+  const assetOpts=state.assets.filter(a=>a.kind==='asset').map(a=>`<option value="${a.id}" ${String(a.id)===String(assetId)?'selected':''}>${esc(assetLabel(a,state.assets))} · ${amt(a.amountCents)}</option>`).join('')
+    +state.assets.filter(a=>a.kind==='liability').map(a=>`<option value="${a.id}" ${String(a.id)===String(assetId)?'selected':''}>${esc(assetLabel(a,state.assets))}（负债）· ${amt(a.amountCents)}</option>`).join('');
   return `<form class="card scroll-mt" id="txForm">
     ${ed?`<div class="edit-banner"><span>正在编辑这笔流水，改完保存即可，余额会按差额自动调整</span><button type="button" id="txCancelEdit">取消</button></div>`:''}
     <div class="stack-sm" style="margin-top:${ed?'12px':'0'}">
@@ -608,24 +723,25 @@ function txFormHTML(){
         <button type="button" data-ttype="transfer" aria-pressed="${type==='transfer'}" aria-label="记转账">转账</button>
       </div>
       <input type="hidden" name="type" value="${type}">
-      <div class="form-grid">
-        <div class="field"><label>金额（元）*<input name="amount" type="number" inputmode="decimal" min="0" step="0.01" value="${amount}" placeholder="0.00" style="font-size:18px;font-weight:600"></label></div>
-        <div class="field"><label>日期<input name="date" type="date" value="${date}"></label></div>
+      <div class="amount-hero">
+        <span class="amount-sym" aria-hidden="true">¥</span>
+        <input name="amount" type="number" inputmode="decimal" min="0" step="0.01" value="${amount}" placeholder="0.00" aria-label="金额（元）">
       </div>
       <div id="txCatWrap" class="${type==='transfer'?'hidden':''}">
-        <div class="chips" id="txCatChips" role="group" aria-label="流水分类">${cats.map(c=>`<button type="button" data-cat="${c}" aria-pressed="${c===cat}" aria-label="分类 ${c}">${c}</button>`).join('')}</div>
+        <div class="chips" id="txCatChips" role="group" aria-label="流水分类">${cats.map(c=>`<button type="button" data-cat="${c}" aria-pressed="${c===cat}" aria-label="分类 ${c}"><span class="chip-dot" style="${badgeStyle(c)}"></span>${c}</button>`).join('')}</div>
         <input type="hidden" name="category" value="${cat}">
       </div>
+      <div class="field"><label>日期<input name="date" type="date" value="${date}"></label></div>
       <div id="txTransferWrap" class="${type==='transfer'?'':'hidden'}">
         <div class="stack-sm">
           <div class="field"><label>转出账户 *<select name="account" aria-label="转出账户"><option value="">请选择</option>${opts(assetId,'（负债）')}</select></label></div>
           <div class="field"><label>转入账户 *<select name="toAccount" aria-label="转入账户"><option value="">请选择</option>${opts(toId,'（负债）')}</select></label></div>
-          ${state.assets.length<2?'<p class="dim" style="font-size:12px">转账需要至少两个账户，去「资产」页先添加。</p>':''}
+          ${state.assets.length<2?'<p class="dim" style="font-size:12px">转账需要至少两个账户，去「我的」页先添加。</p>':''}
         </div>
       </div>
       <div id="txAccountWrap" class="${type==='transfer'?'hidden':''}">
         <div class="field"><label>关联账户（选了自动加减余额）<select name="accountSingle" aria-label="关联资产账户"><option value="">不关联资产（只记流水）</option>${assetOpts}</select></label></div>
-        ${state.assets.length===0?'<p class="dim" style="font-size:12px;margin-top:4px">还没有资产，去「资产」页先添加银行卡 / 现金等，之后记账就能选它自动加减。</p>':''}
+        ${state.assets.length===0?'<p class="dim" style="font-size:12px;margin-top:4px">还没有资产，去「我的」页先添加银行卡 / 现金等，之后记账就能选它自动加减。</p>':''}
       </div>
       <p class="accent-text hidden" id="txPreview" style="font-size:12px"></p>
       <p class="dim hidden" id="txRollbackNote" style="font-size:12px">删掉这笔流水时，余额会自动回滚。</p>
@@ -646,7 +762,7 @@ function syncTxForm(){
     const cents=Math.round((parseFloat(f.elements.amount.value)||0)*100);
     if(type==='transfer'){
       const from=account(f.elements.account.value),to=account(f.elements.toAccount.value);
-      if(from&&to&&cents>0){preview.textContent=`${assetLabel(from,state.assets)}：${yuan(from.amountCents)} → ${yuan(from.amountCents+effectOn(from,{type:'transfer',amountCents:cents},'main'))}；${assetLabel(to,state.assets)}：${yuan(to.amountCents)} → ${yuan(to.amountCents+effectOn(to,{type:'transfer',amountCents:cents},'dest'))}。转账不算收入也不算支出。`;preview.classList.remove('hidden');}
+      if(from&&to&&cents>0){preview.textContent=`${assetLabel(from,state.assets)}：${amt(from.amountCents)} → ${amt(from.amountCents+effectOn(from,{type:'transfer',amountCents:cents},'main'))}；${assetLabel(to,state.assets)}：${amt(to.amountCents)} → ${amt(to.amountCents+effectOn(to,{type:'transfer',amountCents:cents},'dest'))}。转账不算收入也不算支出。`;preview.classList.remove('hidden');}
       else preview.classList.add('hidden');
       rollback.classList.add('hidden');
     }else{
@@ -654,7 +770,7 @@ function syncTxForm(){
       if(a&&cents>0){
         const after=a.amountCents+effectOn(a,{type,amountCents:cents},'main');
         const verb=type==='income'?(a.kind==='liability'?'收入冲减负债':'收入到账'):(a.kind==='liability'?'支出增加负债':'支出扣减');
-        preview.textContent=`${assetLabel(a,state.assets)}：${yuan(a.amountCents)} → ${yuan(after)}（${verb}）`;preview.classList.remove('hidden');
+        preview.textContent=`${assetLabel(a,state.assets)}：${amt(a.amountCents)} → ${amt(after)}（${verb}）`;preview.classList.remove('hidden');
         rollback.classList.remove('hidden');
       }else{preview.classList.add('hidden');rollback.classList.toggle('hidden',!a);}
     }
@@ -688,7 +804,7 @@ function bindTxForm(){
     }
     ui.txDraft={type:t,amount:f.elements.amount.value,date:f.elements.date.value,note:f.elements.note.value,
       category:t==='transfer'?'内部转账':ui.txCategory,assetId:capturedAsset,toAccountId:capturedTo};
-    renderFlow(); // rebuild form for the new type, preserving amount/date/note/account/category above
+    renderAdd(); // rebuild form for the new type, preserving amount/date/note/account/category above
     const nf=$('#txForm');if(nf)nf.scrollIntoView({behavior:'smooth',block:'start'});
   }));
   $$('#txCatChips button').forEach(b=>b.addEventListener('click',()=>{
@@ -701,7 +817,7 @@ function bindTxForm(){
   if(f.elements.toAccount)f.elements.toAccount.addEventListener('change',()=>{syncDraft();showPreview();});
   if(f.elements.accountSingle)f.elements.accountSingle.addEventListener('change',()=>{syncDraft();showPreview();});
   const cancel=$('#txCancelEdit');
-  if(cancel)cancel.addEventListener('click',()=>{ui.txEditing=null;ui.txDraft=null;ui.txNotice='';renderFlow();});
+  if(cancel)cancel.addEventListener('click',()=>{ui.txEditing=null;ui.txDraft=null;ui.txNotice='';renderAdd();});
   f.addEventListener('submit',e=>{
     e.preventDefault();
     const d=new FormData(f),errEl=$('#txErr');
@@ -726,6 +842,8 @@ function bindTxForm(){
     applyTx(row,1);
     ui.txEditing=null;ui.txDraft=null;ui.txNotice='';
     persist();
+    showToast(old?'已保存修改':'已记一笔');
+    if(old)setTab('tx');
     const qi=$('#quickInput');if(qi)qi.value='';
     const qr=$('#quickResult');if(qr)qr.textContent='';
   });
@@ -733,17 +851,11 @@ function bindTxForm(){
 function startEditTx(idv){
   const tx=state.transactions.find(x=>String(x.id)===String(idv));if(!tx)return;
   ui.txEditing=tx.id;ui.txType=tx.type;ui.txCategory=tx.category;ui.txDraft=null;ui.txNotice='';
-  renderFlow();
+  setTab('add');
   const f=$('#txForm');if(f)f.scrollIntoView({behavior:'smooth',block:'start'});
 }
-function renderFlow(){
+function renderTx(){
   const {view,prev}=flowMonthStats();
-  const monthTxs=state.transactions.filter(tx=>tx.date&&tx.date.slice(0,7)===ui.flowMonth);
-  const expByCat=new Map();
-  for(const tx of monthTxs)if(tx.type==='expense')expByCat.set(tx.category,(expByCat.get(tx.category)||0)+Number(tx.amountCents||0));
-  const expEntries=[...expByCat.entries()].sort((a,b)=>b[1]-a[1]);
-  const maxExp=expEntries[0]?expEntries[0][1]:1;
-  const budgetByCat=new Map(state.budgets.map(b=>[b.category,b]));
   const accountNames=[...new Set(state.transactions.flatMap(t=>{
     const names=[];const a=account(t.accountId);if(a)names.push(a.name);
     if(t.type==='transfer'){const b=account(t.toAccountId);if(b)names.push(b.name);}
@@ -752,9 +864,7 @@ function renderFlow(){
   }).filter(Boolean))];
   const allCats=[...new Set(state.transactions.map(t=>t.category))];
   const nextDisabled=ui.flowMonth>=monthNow();
-  const txNotice=ui.txNotice;ui.txNotice='';
-  const csvDisabled=filteredFlowList().list.length===0;
-  $('#page-flow').innerHTML=`
+  $('#page-tx').innerHTML=`
   <div class="stack">
     <section class="card card-sm">
       <div class="month-switch">
@@ -763,9 +873,9 @@ function renderFlow(){
         <button id="monthNext" ${nextDisabled?'disabled':''} aria-label="下一个月">下月 ›</button>
       </div>
       <div class="month-stats">
-        <div><p class="font-ledger v inc">${yuan(view.income)}</p><p class="l">收入</p></div>
-        <div><p class="font-ledger v">${yuan(view.expense)}</p><p class="l">支出</p></div>
-        <div><p class="font-ledger v ${view.balance<0?'neg':''}">${yuan(view.balance)}</p><p class="l">结余</p></div>
+        <div><p class="font-ledger v inc">${amt(view.income)}</p><p class="l">收入</p></div>
+        <div><p class="font-ledger v">${amt(view.expense)}</p><p class="l">支出</p></div>
+        <div><p class="font-ledger v ${view.balance<0?'neg':''}">${amt(view.balance)}</p><p class="l">结余</p></div>
       </div>
       <div class="diff-line">
         ${diffLineHTML(view.expense,prev.expense,'支出',true)}
@@ -773,20 +883,13 @@ function renderFlow(){
         ${prev.income===0&&prev.expense===0?'<span>上月没有记录可对比</span>':''}
       </div>
     </section>
-    ${txNotice?`<p class="accent-text" style="font-size:13px;padding:0 4px">${esc(txNotice)}</p>`:''}
-    ${txFormHTML()}
-    ${expEntries.length>0?`<section class="card card-sm">
-      <h3>${ymLabel(ui.flowMonth)}支出构成</h3>
-      ${expEntries.map(([c,v])=>{const b=budgetByCat.get(c);const over=b?v>b.amountCents:false;return `<div class="expbar-row"><div class="top"><span>${esc(c)}${b?` <span class="dim">· 预算 ${yuan(b.amountCents)}</span>`:''}</span><span class="${over?'over':''}" style="font-weight:500">${yuan(v)}${over?' · 已超支':''}</span></div><div class="bar thinner"><i style="width:${(v/maxExp)*100}%;background:${over?'var(--danger)':'var(--accent2)'}"></i></div></div>`;}).join('')}
-    </section>`:''}
     <div class="search-row">
-      <input id="flowKeyword" value="${esc(ui.flowKeyword)}" placeholder="搜备注 / 分类 / 账户，如：午饭" aria-label="搜索流水">
+      <input id="flowKeyword" value="${esc(ui.flowKeyword)}" placeholder="搜备注 / 分类 / 账户，如：午饭" aria-label="搜索交易">
       <div class="two">
         <select id="flowCatFilter" aria-label="按分类筛选"><option value="">全部分类</option>${allCats.map(c=>`<option ${c===ui.flowCat?'selected':''}>${c}</option>`).join('')}</select>
         <select id="flowAcctFilter" aria-label="按账户筛选"><option value="">全部账户</option>${accountNames.map(c=>`<option ${c===ui.flowAcct?'selected':''}>${esc(c)}</option>`).join('')}</select>
-        <button class="btn-accent" id="flowCsv" ${csvDisabled?'disabled':''} aria-label="导出当前列表为 CSV">导出 CSV</button>
       </div>
-      <div class="filter-row" role="group" aria-label="流水筛选">
+      <div class="filter-row" role="group" aria-label="交易筛选">
         ${[['all','全部'],['income','收入'],['expense','支出'],['transfer','转账']].map(([k,l])=>`<button type="button" class="pill-btn" data-ffilter="${k}" aria-pressed="${ui.flowFilter===k}" aria-label="筛选${l}">${l}</button>`).join('')}
         <span class="count" id="flowCount"></span>
       </div>
@@ -795,20 +898,28 @@ function renderFlow(){
   </div>`;
   $('#monthPrev').addEventListener('click',()=>{ui.flowMonth=monthShift(ui.flowMonth,-1);state.settings.selectedMonth=ui.flowMonth;persist();});
   $('#monthNext').addEventListener('click',()=>{if(ui.flowMonth<monthNow()){ui.flowMonth=monthShift(ui.flowMonth,1);state.settings.selectedMonth=ui.flowMonth;persist();}});
-  bindTxForm();
   $('#flowKeyword').addEventListener('input',e=>{ui.flowKeyword=e.target.value;renderFlowList();updateFlowCount();});
   $('#flowCatFilter').addEventListener('change',e=>{ui.flowCat=e.target.value;renderFlowList();updateFlowCount();});
   $('#flowAcctFilter').addEventListener('change',e=>{ui.flowAcct=e.target.value;renderFlowList();updateFlowCount();});
-  $$('#page-flow [data-ffilter]').forEach(b=>{
-    b.classList.add('pill-btn');
-    b.addEventListener('click',()=>{ui.flowFilter=b.dataset.ffilter;$$('#page-flow [data-ffilter]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));renderFlowList();updateFlowCount();});
+  $$('#page-tx [data-ffilter]').forEach(b=>{
+    b.addEventListener('click',()=>{ui.flowFilter=b.dataset.ffilter;$$('#page-tx [data-ffilter]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));renderFlowList();updateFlowCount();});
   });
-  $('#flowCsv').addEventListener('click',exportFlowCsv);
   renderFlowList();updateFlowCount();
+}
+function renderAdd(){
+  const txNotice=ui.txNotice;ui.txNotice='';
+  $('#page-add').innerHTML=`
+  <div class="stack">
+    ${txNotice?`<p class="accent-text" style="font-size:13px;padding:0 4px">${esc(txNotice)}</p>`:''}
+    ${txFormHTML()}
+    <p class="note-text">上面的一句话记账和截图识别是最快的记法；这里是手动记账，金额、分类、账户都自己选。</p>
+  </div>`;
+  bindTxForm();
 }
 function updateFlowCount(){const {list}=filteredFlowList();const el=$('#flowCount');if(el)el.textContent=`${list.length} 笔`;}
 function exportFlowCsv(){
   const {list}=filteredFlowList();
+  if(list.length===0){showToast(`${ymLabel(ui.flowMonth)}没有交易可导出`);return;}
   const escCsv=v=>`"${String(v).replace(/"/g,'""')}"`;
   const typeLabel=k=>k==='income'?'收入':k==='expense'?'支出':'转账';
   const lines=[['日期','类型','分类','金额(元)','账户','备注'].join(',')];
@@ -818,6 +929,33 @@ function exportFlowCsv(){
   a.href=url;a.download=`流水-${ui.flowMonth}.csv`;a.click();URL.revokeObjectURL(url);
 }
 
+function renderMine(){
+  $('#page-mine').innerHTML=`
+  <div class="stack" style="gap:22px">
+    <section>
+      <div class="sec-head"><h2>资产账户</h2></div>
+      <div id="mineAssets" style="margin-top:10px"></div>
+    </section>
+    <section>
+      <div class="sec-head"><h2>风控与安全</h2></div>
+      <div id="mineRisk" style="margin-top:10px"></div>
+    </section>
+    <section class="card card-sm">
+      <h3>数据管理</h3>
+      <p class="muted-text">数据只保存在这台手机的浏览器里，不上传任何服务器。导出备份后请自行保存好文件，换手机时导入即可。</p>
+      <div class="stack-sm" style="margin-top:12px">
+        <button type="button" class="btn-accent full" id="mineExportBtn" aria-label="导出 JSON 备份">导出 JSON 备份</button>
+        <button type="button" class="btn-ghost full" id="mineImportBtn" aria-label="导入 JSON 备份">导入 JSON 备份</button>
+        <button type="button" class="btn-ghost full" id="mineCsvBtn" aria-label="导出流水 CSV">导出 ${ymLabel(ui.flowMonth)}流水 CSV</button>
+      </div>
+    </section>
+  </div>`;
+  $('#mineExportBtn').addEventListener('click',exportBackup);
+  $('#mineImportBtn').addEventListener('click',()=>$('#backupDialog').showModal());
+  $('#mineCsvBtn').addEventListener('click',exportFlowCsv);
+  renderAssets();
+  renderRisk();
+}
 function renderRisk(){
   const t=computeTotals(),risk=computeRisk(t),auto=computeAutoAlerts(t);
   const levelBadge=l=>l==='high'?'badge high':l==='medium'?'badge medium':'badge low';
@@ -825,11 +963,11 @@ function renderRisk(){
   const statusLabel={safe:'安全',warning:'需关注',danger:'危险'};
   const indicators=[
     {label:'负债率',value:`${risk.debtRatio}%`,hint:risk.debtRatio>50?'偏高，优先还高息负债':risk.debtRatio>30?'中等，留意还款节奏':'健康区间',bad:risk.debtRatio>50},
-    {label:'应急金覆盖',value:`${risk.emergencyMonths} 个月`,hint:t.emergencyGap>0?`目标 ${state.settings.emergencyMonths} 个月，还差 ${yuan(t.emergencyGap)}`:`目标 ${state.settings.emergencyMonths} 个月，已达标`,bad:risk.emergencyMonths<3},
+    {label:'应急金覆盖',value:`${risk.emergencyMonths} 个月`,hint:t.emergencyGap>0?`目标 ${state.settings.emergencyMonths} 个月，还差 ${amt(t.emergencyGap)}`:`目标 ${state.settings.emergencyMonths} 个月，已达标`,bad:risk.emergencyMonths<3},
     {label:'资产集中度',value:`最大单项 ${risk.maxShare}%`,hint:risk.maxShare>80?'过于集中，分散一下更稳':'分散程度尚可',bad:risk.maxShare>80},
     {label:'储蓄率（本月）',value:t.monthIncome>0?`${t.savingsRate}%`:'暂无收入记录',hint:t.savingsRate>=20?'很好，继续保持':'目标 20% 以上',bad:t.monthIncome>0&&t.savingsRate<10},
   ];
-  $('#page-risk').innerHTML=`
+  $('#mineRisk').innerHTML=`
   <div class="stack" style="gap:20px">
     <section class="card score-card">
       <p class="eyebrow">风控健康度</p>
@@ -939,11 +1077,11 @@ function renderRisk(){
     state.alerts.push({id:newId(),title,level:d.get('level')||'medium',detail:(d.get('detail')||'').toString().trim(),status:'open',createdAt:todayStr(),updatedAt:nextStamp()});
     ui.riskMsg='';persist();
   });
-  $$('#page-risk [data-alert-resolve]').forEach(b=>b.addEventListener('click',()=>{
+  $$('#mineRisk [data-alert-resolve]').forEach(b=>b.addEventListener('click',()=>{
     const a=state.alerts.find(x=>String(x.id)===String(b.dataset.alertResolve));if(!a)return;
     a.status=a.status==='open'?'resolved':'open';a.updatedAt=nextStamp();persist();
   }));
-  $$('#page-risk [data-alert-del]').forEach(b=>b.addEventListener('click',()=>{state.alerts=state.alerts.filter(x=>String(x.id)!==String(b.dataset.alertDel));persist();}));
+  $$('#mineRisk [data-alert-del]').forEach(b=>b.addEventListener('click',()=>{state.alerts=state.alerts.filter(x=>String(x.id)!==String(b.dataset.alertDel));persist();}));
   $('#secForm').addEventListener('submit',e=>{
     e.preventDefault();
     const d=new FormData(e.currentTarget),name=(d.get('name')||'').toString().trim();
@@ -951,13 +1089,13 @@ function renderRisk(){
     state.security.push({id:newId(),name,category:d.get('category')||'其他',status:'safe',twoFactor:false,lastChecked:todayStr(),note:'',updatedAt:nextStamp()});
     ui.riskMsg='';persist();
   });
-  $$('#page-risk [data-sec-del]').forEach(b=>b.addEventListener('click',()=>{state.security=state.security.filter(x=>String(x.id)!==String(b.dataset.secDel));persist();}));
-  $$('#page-risk [data-sec-status]').forEach(b=>b.addEventListener('click',()=>{
+  $$('#mineRisk [data-sec-del]').forEach(b=>b.addEventListener('click',()=>{state.security=state.security.filter(x=>String(x.id)!==String(b.dataset.secDel));persist();}));
+  $$('#mineRisk [data-sec-status]').forEach(b=>b.addEventListener('click',()=>{
     const [idv,st]=b.dataset.secStatus.split(':');
     const s=state.security.find(x=>String(x.id)===String(idv));if(!s)return;
     s.status=st;s.lastChecked=todayStr();s.updatedAt=nextStamp();persist();
   }));
-  $$('#page-risk [data-sec-2fa]').forEach(b=>b.addEventListener('click',()=>{
+  $$('#mineRisk [data-sec-2fa]').forEach(b=>b.addEventListener('click',()=>{
     // dataset key for data-sec-2fa is literally "sec-2fa" (the dash before
     // the digit is kept), so both dataset.sec2fa and dataset.sec2Fa are
     // undefined and the toggle was dead (M1). Read the attribute directly.
@@ -1001,7 +1139,7 @@ function quickReceiptText(row){
   const a=account(row.accountId);
   const accPart=a?`${assetLabel(a,state.assets)}（余额 ${yuan(a.amountCents)}）`:'未联动账户';
   const toPart=row.type==='transfer'&&account(row.toAccountId)?` → ${assetLabel(account(row.toAccountId),state.assets)}`:'';
-  return `已记：${kind} ${yuan(row.amountCents)} · ${row.category} · ${accPart}${toPart} · ${row.date}${row.note?` · ${row.note}`:''}。记错了可在流水里点这条修改或删除。`;
+  return `已记：${kind} ${yuan(row.amountCents)} · ${row.category} · ${accPart}${toPart} · ${row.date}${row.note?` · ${row.note}`:''}。记错了可在「交易」页点这条修改或删除。`;
 }
 // Fill the manual form with a parsed entry (used only when it cannot be
 // auto-saved, e.g. a transfer missing one side). Same fill as before.
@@ -1012,7 +1150,7 @@ function fillTxForm(parsed){
   // later form rebuild (e.g. a type-button press) keeps them (S6).
   ui.txDraft={type:parsed.type,amount:(parsed.amountCents/100).toFixed(2),date:parsed.date,note:parsed.note,
     category:parsed.type==='transfer'?'内部转账':parsed.category,assetId:parsed.accountId||'',toAccountId:parsed.toAccountId||''};
-  setTab('flow');
+  setTab('add');
   const f=$('#txForm');if(!f)return;
   f.elements.type.value=parsed.type;
   f.elements.amount.value=(parsed.amountCents/100).toFixed(2);
@@ -1356,8 +1494,39 @@ function bindQuickParse(){
   input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();run();}});
   bindOcr();
 }
+// ---- Toast, confirm dialog, offline + SW update notices ----
+let toastTimer=null;
+function showToast(msg){
+  const el=$('#toast');if(!el)return;
+  el.textContent=msg;el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>el.classList.remove('show'),2200);
+}
+let confirmResolve=null;
+function showConfirm({title,body,confirmText='确定'}){
+  const dlg=$('#confirmDialog');
+  if(!dlg||typeof dlg.showModal!=='function')return Promise.resolve(confirm(`${title}\n${body||''}`));
+  $('#confirmTitle').textContent=title;
+  $('#confirmBody').textContent=body||'';
+  $('#confirmOk').textContent=confirmText;
+  return new Promise(res=>{confirmResolve=res;dlg.showModal();});
+}
+function bindConfirmDialog(){
+  const dlg=$('#confirmDialog');if(!dlg)return;
+  const done=v=>{if(dlg.open)dlg.close();if(confirmResolve){confirmResolve(v);confirmResolve=null;}};
+  $('#confirmOk').addEventListener('click',()=>done(true));
+  $('#confirmCancel').addEventListener('click',()=>done(false));
+  dlg.addEventListener('cancel',()=>done(false));
+  dlg.addEventListener('click',e=>{if(e.target===dlg)done(false);});
+}
+window.addEventListener('offline',()=>showToast('已离线，记账照常可用，数据存在本机'));
+window.addEventListener('online',()=>showToast('网络已恢复'));
 function render(){
-  renderHero();renderTabs();renderOverview();renderAssets();renderFlow();renderRisk();
+  renderHero();renderTabs();
+  // One-sentence entry lives on 首页 and 记一笔; other tabs start with
+  // their own content.
+  const qb=$('#quickBar');if(qb)qb.style.display=(ui.tab==='home'||ui.tab==='add')?'':'none';
+  renderHome();renderTx();renderAdd();renderStats();renderMine();
 }
 // Privacy veil: cover the screen with a blank layer the moment the app
 // goes to the background, so the iOS app-switcher snapshot shows blank
@@ -1372,11 +1541,13 @@ window.addEventListener('blur',()=>setVeil(true));
 window.addEventListener('focus',()=>setVeil(false));
 if(document.hidden)setVeil(true);
 $('#backupButton').addEventListener('click',()=>$('#backupDialog').showModal());
-$('#exportButton').addEventListener('click',()=>{
+function exportBackup(){
   const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),a=document.createElement('a');
   a.href=URL.createObjectURL(blob);a.download='finance-pwa-backup.json';a.click();URL.revokeObjectURL(a.href);
-  $('#backupMessage').textContent='备份文件已导出。';
-});
+  const m=$('#backupMessage');if(m)m.textContent='备份文件已导出。';
+  showToast('备份文件已导出');
+}
+$('#exportButton').addEventListener('click',exportBackup);
 $('#importFile').addEventListener('change',async e=>{
   const file=e.target.files[0];if(!file)return;
   try{
@@ -1391,6 +1562,19 @@ $('#importFile').addEventListener('change',async e=>{
   }catch(err){$('#backupMessage').textContent='无法导入：文件格式不正确。';}
   finally{e.target.value='';}
 });
-if('serviceWorker'in navigator&&location.protocol!=='file:')window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+if('serviceWorker'in navigator&&location.protocol!=='file:'){
+  const hadController=!!navigator.serviceWorker.controller;
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+  // sw.js skipWaiting()s on install, so a new version takes over at once;
+  // surface a gentle click-to-refresh banner instead of reloading under
+  // the user's fingers mid-entry. Cache strategy itself is unchanged.
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{
+    if(!hadController)return;
+    const b=$('#updateBanner');if(b)b.classList.add('show');
+  });
+  const ub=$('#updateBanner');
+  if(ub)ub.addEventListener('click',()=>location.reload());
+}
 bindQuickParse();
+bindConfirmDialog();
 render();
