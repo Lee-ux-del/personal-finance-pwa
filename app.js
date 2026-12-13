@@ -234,7 +234,7 @@ function renderTabs(){
   const tabBtn=([k,label])=>`<button data-tab="${k}" aria-pressed="${ui.tab===k}" aria-label="切换到${label}"><span class="tab-ic">${icon[k]}</span><span class="tab-lb">${label}</span></button>`;
   $('#tabNav').innerHTML=`
     ${tabBtn(['home','首页'])}${tabBtn(['tx','交易'])}
-    <button id="quickFab" data-tab="add" aria-pressed="${ui.tab==='add'}" aria-label="记一笔"><span class="fab-circle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span class="tab-lb">记一笔</span></button>
+    <button id="quickFab" data-tab="add" aria-pressed="${ui.tab==='add'}" aria-label="记一笔"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span class="tab-lb">记一笔</span></button>
     ${tabBtn(['stats','统计'])}${tabBtn(['mine','我的'])}`;
   $$('#tabNav button[data-tab]').forEach(b=>b.addEventListener('click',()=>setTab(b.dataset.tab)));
   $('#quickFab').addEventListener('click',()=>{
@@ -492,8 +492,8 @@ function txRowHTML(tx,actions,opts){
   const cls=isTransfer?'tr':tx.type==='income'?'in':'out';
   return `<div class="txrow">
     <span class="circle ${cls}" style="${badgeStyle(tx.category)}">${esc(circle)}</span>
-    <div class="main"><p class="title"><span class="tname">${esc(title)}</span>${label?`<span class="dim tx-label">· ${esc(label)}</span>`:''}</p>
-    <p class="sub">${opts&&opts.hideDate?'':`${esc(tx.date)} · `}${esc(tx.category)}${tx.accountId?' <span class="nowrap">· 已联动余额</span>':''}</p></div>
+    <div class="main"><p class="title"><span class="tname">${esc(title)}</span></p>
+    <p class="sub">${opts&&opts.hideDate?'':`${esc(tx.date)} · `}${esc(tx.category)}${label?` · ${esc(label)}`:''}</p></div>
     <span class="amt ${tx.type==='income'?'inc':isTransfer?'tr':''}">${isTransfer?'':tx.type==='income'?'+':'−'}${amt(tx.amountCents)}</span>
     ${actions?`<button class="link-btn" data-tx-edit="${tx.id}" aria-label="编辑流水 ${esc(tx.note||tx.category)}">编辑</button><button class="x-btn" data-tx-del="${tx.id}" aria-label="删除流水 ${esc(tx.note||tx.category)}">×</button>`:''}
   </div>`;

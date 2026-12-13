@@ -41,8 +41,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .btn-accent:active,.btn-icon:active,.pill-btn:active,.backup-btn:active,.fund-btn:active,.month-switch button:active,.chips button:active,.pills button:active,.seg button:active,.hero-slim-row:active,.risk-btn:active{transform:scale(0.97)}
 .tabbar button:active .tab-ic{transform:scale(0.9)}
 .tabbar button .tab-ic{transition:transform .12s ease}
-#quickFab:active .fab-circle{transform:scale(0.94)}
-.fab-circle{transition:transform .12s ease}
+#quickFab:active .tab-ic{transform:scale(0.94)}
 h2{font-size:15px;margin:0;font-weight:600}
 h3{font-size:14px;margin:0;font-weight:600}
 p{margin:0}
@@ -114,21 +113,21 @@ p{margin:0}
 /* Quick bar: one-sentence bookkeeping entry, visible on every tab */
 .quickbar{margin-top:12px;background:var(--surface);border-radius:var(--r-lg);box-shadow:var(--shadow-card);padding:12px 14px}
 .quick-label{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:13px;font-weight:600;margin-bottom:8px}
-.quick-hint{font-size:12px;font-weight:400;color:var(--dim);white-space:nowrap}
+
 .quickbar .quick-row{margin-top:0}
 .quickbar .quick-result{margin-top:8px}
 .quickbar .quick-result:empty{display:none}
 @media(max-width:640px){input,select,textarea,.quick-row input,.search-row input,.search-row select,.field input,.field select,.field textarea,.sec-form input,.sec-form select,.budget-form input,.budget-form select{font-size:16px}}
 
-/* Bottom tab bar with raised centre 记一笔 button */
-.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;align-items:flex-end;gap:2px;max-width:560px;margin:0 auto;padding:6px 14px calc(env(safe-area-inset-bottom) + 6px);background:color-mix(in srgb,var(--surface) 88%,transparent);backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) saturate(1.6);border-top:0.5px solid var(--border)}
+/* Bottom tab bar, five equal tabs */
+.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;align-items:stretch;gap:2px;max-width:560px;margin:0 auto;padding:6px 14px calc(env(safe-area-inset-bottom) + 6px);background:color-mix(in srgb,var(--surface) 88%,transparent);backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) saturate(1.6);border-top:0.5px solid var(--border)}
 .tabbar button{flex:1;min-width:0;border:0;background:transparent;display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 0 2px;color:var(--dim);font-size:11px;font-weight:500}
 .tabbar button .tab-ic{width:24px;height:24px;display:block}
 .tabbar button .tab-ic svg{width:24px;height:24px;display:block}
 .tabbar button[aria-pressed="true"]{color:var(--text);font-weight:600}
-#quickFab{color:var(--text);font-weight:600}
-.fab-circle{width:54px;height:54px;border-radius:50%;background:var(--accent);color:#FFFFFF;display:flex;align-items:center;justify-content:center;margin-top:-26px;box-shadow:0 8px 20px rgba(23,25,28,0.22),0 0 0 4px var(--bg)}
-.fab-circle svg{width:26px;height:26px;display:block}
+#quickFab{color:var(--dim);font-weight:500}
+#quickFab[aria-pressed="true"]{color:var(--text);font-weight:600}
+
 
 /* Layout */
 main{margin-top:14px}
@@ -182,10 +181,10 @@ main{margin-top:14px}
 .circle.out{background:rgba(255,59,48,0.08);color:var(--danger)}
 .circle.tr{background:var(--surface2);color:var(--dim)}
 .txrow .main{flex:1;min-width:0}
-.txrow .title{font-size:14px;font-weight:500;display:flex;flex-wrap:nowrap;min-width:0;align-items:baseline;gap:2px 4px}
-.txrow .title .tname{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.txrow .title{font-size:14px;font-weight:500;line-height:1.4}
+.txrow .title .tname{word-break:break-word}
 .txrow .title .dim{font-weight:400}
-.txrow .tx-label{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
 .txrow .sub{font-size:12px;color:var(--dim);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .txrow .amt{font-size:15px;font-weight:600;white-space:nowrap}
 .txrow .amt.inc{color:var(--ok)}
@@ -368,8 +367,8 @@ dialog::backdrop{background:rgba(18,26,32,0.66)}
 
 @media (prefers-reduced-motion:reduce){
   .page.active{animation:none}
-  .btn-accent,.btn-icon,.pill-btn,.backup-btn,.fund-btn,.month-switch button,.chips button,.pills button,.seg button,.tabbar button,.tabbar button .tab-ic,.fab-circle,.bar i,#toast,#updateBanner{transition:none}
-  .btn-accent:active,.btn-icon:active,.pill-btn:active,.backup-btn:active,.fund-btn:active,.month-switch button:active,.chips button:active,.pills button:active,.seg button:active,.hero-slim-row:active,.risk-btn:active,#quickFab:active .fab-circle{transform:none}
+  .btn-accent,.btn-icon,.pill-btn,.backup-btn,.fund-btn,.month-switch button,.chips button,.pills button,.seg button,.tabbar button,.tabbar button .tab-ic,.bar i,#toast,#updateBanner{transition:none}
+  .btn-accent:active,.btn-icon:active,.pill-btn:active,.backup-btn:active,.fund-btn:active,.month-switch button:active,.chips button:active,.pills button:active,.seg button:active,.hero-slim-row:active,.risk-btn:active,#quickFab:active .tab-ic{transform:none}
 }
 
 /* Analytics charts */
