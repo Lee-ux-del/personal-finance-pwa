@@ -12,14 +12,14 @@ const ALLOC_COLORS=["#4778E8","#7FA3EF","#A9C2F5","#C9CDD4","#878E99","#5C636E",
 // caps/joins, consistent optical box (~3.5-20.5), minimal geometry.
 // c = light-mode hue, d = dark-mode hue, i = inner SVG paths.
 const CAT_VISUAL={
-  '餐饮':{c:'#E86A2D',d:'#F59A52',i:'<circle cx="12" cy="5.2" r="1.3"/><path d="M12 6.5v1.6"/><path d="M4.2 16.4a7.8 7.8 0 0 1 15.6 0"/><path d="M3.2 19.4h17.6"/>'},
-  '交通':{c:'#4A7FD4',d:'#7AA7E8',i:'<path d="M4.8 18v-4.4l2.4-6.4A3 3 0 0 1 10 5.2h4a3 3 0 0 1 2.8 2l2.4 6.4V18"/><path d="M4.8 18h14.4"/><path d="M7.2 13.2h9.6"/><circle cx="7.6" cy="15.7" r="1.05" fill="currentColor" stroke="none"/><circle cx="16.4" cy="15.7" r="1.05" fill="currentColor" stroke="none"/><path d="M6.9 20.6h2.6M14.5 20.6h2.6"/>'},
+  '餐饮':{c:'#E86A2D',d:'#F59A52',i:'<path d="M5.4 3.2v5a2.2 2.2 0 0 0 4.4 0v-5"/><path d="M7.6 3.2v5.2"/><path d="M7.6 10.4v10.4"/><path d="M18.3 3.2v17.6"/><path d="M18.3 3.2c-2.6.4-4.3 3.3-4.3 6.8 0 2 .9 3.2 2.2 3.7v7.1h2.1"/>'},
+  '交通':{c:'#4A7FD4',d:'#7AA7E8',i:'<rect x="4.5" y="3.2" width="15" height="14.6" rx="3.6"/><path d="M9.8 5.4h4.4"/><rect x="7" y="7.1" width="10" height="4.7" rx="1.4"/><circle cx="7.9" cy="15.1" r="1.25" fill="currentColor" stroke="none"/><circle cx="16.1" cy="15.1" r="1.25" fill="currentColor" stroke="none"/><path d="M4.5 7.8H3M19.5 7.8H21"/><path d="M7.4 20.9v-3.1M16.6 20.9v-3.1"/>'},
   '房租':{c:'#6C6BD9',d:'#9796E8',i:'<path d="M3.6 11.2 12 3.6l8.4 7.6"/><path d="M5.9 9.6V20.4h12.2V9.6"/><path d="M9.9 20.4v-4.6a2.1 2.1 0 0 1 4.2 0v4.6"/>'},
   '购物':{c:'#D6578B',d:'#E87FA9',i:'<path d="M5.4 8.2h13.2l-1.05 12.2H6.45L5.4 8.2Z"/><path d="M9.1 10.8V6.9a2.9 2.9 0 0 1 5.8 0v3.9"/>'},
   '通讯':{c:'#11998E',d:'#3EC6B8',i:'<rect x="6.7" y="3.2" width="10.6" height="17.6" rx="3"/><path d="M10.7 17.9h2.6"/>'},
   '医疗':{c:'#E05252',d:'#F07B7B',i:'<path d="M12 20.6S3.7 15.7 3.7 10.4A4.65 4.65 0 0 1 12 7.3a4.65 4.65 0 0 1 8.3 3.1c0 5.3-8.3 10.2-8.3 10.2Z"/><path d="M6.4 12.1h2.7l1.5-2.9 2.9 5.2 1.5-2.3h2.6"/>'},
   '学习':{c:'#8A5FD6',d:'#AC86E8',i:'<path d="M12 6.6C10.1 4.9 7.2 4.3 4.2 4.9v13.9c3-.6 5.9 0 7.8 1.7 1.9-1.7 4.8-2.3 7.8-1.7V4.9c-3-.6-5.9 0-7.8 1.7Z"/><path d="M12 6.6v13.9"/>'},
-  '娱乐':{c:'#C98A12',d:'#E8B33C',i:'<circle cx="12" cy="12" r="8.6"/><path d="M10.3 8.9v6.2c0 .65.72 1.05 1.28.72l4.7-3.1a.85.85 0 0 0 0-1.44l-4.7-3.1c-.56-.33-1.28.07-1.28.72Z" fill="currentColor" stroke="none"/>'},
+  '娱乐':{c:'#C98A12',d:'#E8B33C',i:'<path d="M7.2 7h9.6a5 5 0 0 1 4.9 6.2l-.8 3.6a2.6 2.6 0 0 1-4.6 1.2L14.6 16H9.4l-1.7 2a2.6 2.6 0 0 1-4.6-1.2l-.8-3.6A5 5 0 0 1 7.2 7Z"/><path d="M8 9.8v3.6M6.2 11.6h3.6"/><circle cx="16" cy="11.4" r="1.5"/>'},
   '其他支出':{c:'#8A919C',d:'#A6ADB8',i:'<rect x="4.1" y="4.1" width="6.8" height="6.8" rx="2"/><rect x="13.1" y="4.1" width="6.8" height="6.8" rx="2"/><rect x="4.1" y="13.1" width="6.8" height="6.8" rx="2"/><rect x="13.1" y="13.1" width="6.8" height="6.8" rx="2"/>'},
   '工资':{c:'#24965A',d:'#4CC07A',i:'<rect x="3.6" y="8" width="16.8" height="11.6" rx="2.6"/><path d="M9.1 8V6.5A2.5 2.5 0 0 1 11.6 4h.8a2.5 2.5 0 0 1 2.5 2.5V8"/><path d="M3.6 13.1h16.8"/><path d="M10.6 13.1v1.7h2.8v-1.7"/>'},
   '副业':{c:'#7CB342',d:'#9CCC65',i:'<path d="m12 3.7 8.6 4.7L12 13.1 3.4 8.4 12 3.7Z"/><path d="m4.7 13.3 7.3 4 7.3-4"/><path d="m4.7 16.9 7.3 4 7.3-4"/>'},
@@ -39,7 +39,7 @@ function catIconSVG(cat,type){
 }
 function catVars(cat,type){
   const v=catVisual(cat,type);
-  return `--cat:${v.c};--cat-d:${v.d}`;
+  return `--cat:var(--text);--cat-d:var(--text)`;
 }
 const emptyState=()=>({assets:[],transactions:[],settings:{monthlyBudgetCents:0,emergencyMonths:6,netMode:'with',selectedMonth:'',hideAmounts:false},budgets:[],alerts:[],security:[]});
 function todayStr(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
@@ -451,7 +451,7 @@ function renderStats(){
     </section>
     <section class="card card-sm">
       <h3>${ymLabel(viewMonth)}分类消费排行</h3>
-      ${expEntries.length===0?'<p class="muted-text">这个月还没有支出记录。</p>':expEntries.map(([c,v])=>{const b=budgetByCat.get(c);const over=b?v>b.amountCents:false;return `<div class="expbar-row"><div class="top"><span class="cat-name" style="${catVars(c,'expense')}"><span class="rank-ic">${catIconSVG(c,'expense')}</span>${esc(c)}${b?` <span class="dim">· 预算 ${amt(b.amountCents)}</span>`:''}</span><span class="${over?'over':''}" style="font-weight:500">${amt(v)} <span class="dim">${viewStats.expense>0?Math.round((v/viewStats.expense)*100):0}%</span>${over?' · 已超支':''}</span></div><div class="bar thinner"><i style="width:${(v/maxExp)*100}%;background:${over?'var(--danger)':catVisual(c,'expense').c}"></i></div></div>`;}).join('')}
+      ${expEntries.length===0?'<p class="muted-text">这个月还没有支出记录。</p>':expEntries.map(([c,v])=>{const b=budgetByCat.get(c);const over=b?v>b.amountCents:false;return `<div class="expbar-row"><div class="top"><span class="cat-name" style="${catVars(c,'expense')}"><span class="rank-ic">${catIconSVG(c,'expense')}</span>${esc(c)}${b?` <span class="dim">· 预算 ${amt(b.amountCents)}</span>`:''}</span><span class="${over?'over':''}" style="font-weight:500">${amt(v)} <span class="dim">${viewStats.expense>0?Math.round((v/viewStats.expense)*100):0}%</span>${over?' · 已超支':''}</span></div><div class="bar thinner"><i style="width:${(v/maxExp)*100}%;background:${over?'var(--danger)':'var(--accent)'}"></i></div></div>`;}).join('')}
     </section>
     <section class="card card-sm" id="catBudgetCard">
       <div class="row-between"><h2>预算分析</h2><span class="dim">${budget>0?`总预算已用 ${budgetPct}%`:'未设置总预算'}</span></div>

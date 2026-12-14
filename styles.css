@@ -792,7 +792,7 @@ dialog{box-shadow:0 16px 48px rgba(23,25,28,0.22),inset 0 1px 0 rgba(255,255,255
 
 /* Category icons + color (v32): one hue per category, shared everywhere.
    --cat = light hue, --cat-d = dark hue (set inline from CAT_VISUAL). */
-.circle.cat-ic{width:40px;height:40px;background:color-mix(in srgb,var(--cat) 15%,transparent);color:var(--cat)}
+.circle.cat-ic{width:40px;height:40px;background:color-mix(in srgb,var(--cat) 7%,transparent);color:var(--cat)}
 .circle.cat-ic svg{width:22px;height:22px;display:block}
 .chips button{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;min-height:38px}
 .chip-ic{display:inline-flex;color:var(--cat);flex-shrink:0}
@@ -802,7 +802,7 @@ dialog{box-shadow:0 16px 48px rgba(23,25,28,0.22),inset 0 1px 0 rgba(255,255,255
 .rank-ic{display:inline-flex;color:var(--cat);flex-shrink:0}
 .rank-ic svg{width:18px;height:18px;display:block}
 @media (prefers-color-scheme:dark){
-  .circle.cat-ic{background:color-mix(in srgb,var(--cat-d) 24%,transparent);color:var(--cat-d)}
+  .circle.cat-ic{background:color-mix(in srgb,var(--cat-d) 12%,transparent);color:var(--cat-d)}
   .chip-ic{color:var(--cat-d)}
   .rank-ic{color:var(--cat-d)}
 }
