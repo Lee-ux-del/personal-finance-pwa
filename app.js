@@ -6,34 +6,36 @@ const INC_CATS=["工资","副业","投资收益","其他收入"];
 const EXP_CATS=["餐饮","交通","房租","购物","通讯","医疗","学习","娱乐","其他支出"];
 const SEC_CATS=["支付","银行","邮箱","社交","投资","其他"];
 const ALLOC_COLORS=["#4778E8","#7FA3EF","#A9C2F5","#C9CDD4","#878E99","#5C636E","#DEE1E7"];
-// Category visual system (v32): one hue + line icon per category, shared by
-// add-form chips, transaction badges, home recent list and stats ranking.
-// c = light-mode hue, d = dark-mode hue, i = inner SVG (24 viewBox, stroke).
+// Category visual system (v34): one hue + SF Symbols-style line icon per
+// category, shared by add-form chips, transaction badges, home recent list
+// and stats ranking. Icons drawn on a 24x24 grid, single 1.8 stroke, round
+// caps/joins, consistent optical box (~3.5-20.5), minimal geometry.
+// c = light-mode hue, d = dark-mode hue, i = inner SVG paths.
 const CAT_VISUAL={
-  '餐饮':{c:'#E86A2D',d:'#F59A52',i:'<path d="M4 13h16a8 8 0 0 1-16 0Z"/><path d="M9.5 9c0-1.6 1-1.9 1-3.5M14.5 9c0-1.6 1-1.9 1-3.5"/>'},
-  '交通':{c:'#4A7FD4',d:'#7AA7E8',i:'<path d="M5.5 15.5 7 9.8A2 2 0 0 1 8.9 8.3h6.2a2 2 0 0 1 1.9 1.5l1.5 5.7"/><path d="M4 15.5h16V19h-2.2M4 19h2.2"/><circle cx="7.6" cy="19" r="1.7"/><circle cx="16.4" cy="19" r="1.7"/><path d="M9.3 19h5.4"/>'},
-  '房租':{c:'#6C6BD9',d:'#9796E8',i:'<path d="M4 11.5 12 4l8 7.5"/><path d="M6.5 9.8V20h11V9.8"/><path d="M10 20v-5h4v5"/>'},
-  '购物':{c:'#D6578B',d:'#E87FA9',i:'<path d="M6 8h12l-1.1 12H7.1L6 8Z"/><path d="M9 10.5V6.5a3 3 0 0 1 6 0v4"/>'},
-  '通讯':{c:'#11998E',d:'#3EC6B8',i:'<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 17.8h2"/>'},
-  '医疗':{c:'#E05252',d:'#F07B7B',i:'<path d="M12 20.2S4.8 15.9 3.2 11.6A4.9 4.9 0 0 1 12 7.4a4.9 4.9 0 0 1 8.8 4.2c-1.6 4.3-8.8 8.6-8.8 8.6Z"/><path d="M5.8 12h2.7l1.4-2.4 2.7 4.3 1.4-1.9h4.2"/>'},
-  '学习':{c:'#8A5FD6',d:'#AC86E8',i:'<path d="M5 4.5h11.5A2.5 2.5 0 0 1 19 7v12.5H8A3 3 0 0 1 5 16.5v-12Z"/><path d="M5 16.5A3 3 0 0 1 8 13.5h11"/>'},
-  '娱乐':{c:'#C98A12',d:'#E8B33C',i:'<rect x="3" y="8" width="18" height="9.5" rx="4.75"/><path d="M8 10.8v3.4M6.3 12.5h3.4"/><circle cx="15.8" cy="11.4" r="0.7" fill="currentColor" stroke="none"/><circle cx="18" cy="13.8" r="0.7" fill="currentColor" stroke="none"/>'},
-  '其他支出':{c:'#8A919C',d:'#A6ADB8',i:'<rect x="4.5" y="4.5" width="6.5" height="6.5" rx="1.8"/><rect x="13" y="4.5" width="6.5" height="6.5" rx="1.8"/><rect x="4.5" y="13" width="6.5" height="6.5" rx="1.8"/><rect x="13" y="13" width="6.5" height="6.5" rx="1.8"/>'},
-  '工资':{c:'#24965A',d:'#4CC07A',i:'<rect x="3.5" y="8" width="17" height="11" rx="2.5"/><path d="M9 8V6.2A2.2 2.2 0 0 1 11.2 4h1.6A2.2 2.2 0 0 1 15 6.2V8"/><path d="M3.5 13.2h17"/>'},
-  '副业':{c:'#7CB342',d:'#9CCC65',i:'<path d="m12 4 8.5 4.6L12 13.2 3.5 8.6 12 4Z"/><path d="m4.6 13.4 7.4 4 7.4-4"/>'},
-  '投资收益':{c:'#0E9F7A',d:'#35C4A0',i:'<path d="M4 4v15.5h16"/><path d="m7 14.5 4-4 3 3 5-6"/><path d="M15.2 7.5H19v3.8"/>'},
-  '其他收入':{c:'#5FA89A',d:'#82C4B6',i:'<circle cx="12" cy="12" r="8.2"/><path d="M12 8.5v7M8.5 12h7"/>'},
-  '内部转账':{c:'#8A919C',d:'#A6ADB8',i:'<path d="M4 8h12.5M13.5 5 16.5 8l-3 3"/><path d="M20 16H7.5M10.5 13l-3 3 3 3"/>'},
-  '转账':{c:'#8A919C',d:'#A6ADB8',i:'<path d="M4 8h12.5M13.5 5 16.5 8l-3 3"/><path d="M20 16H7.5M10.5 13l-3 3 3 3"/>'},
-  '居住':{c:'#6C6BD9',d:'#9796E8',i:'<path d="M4 11.5 12 4l8 7.5"/><path d="M6.5 9.8V20h11V9.8"/><path d="M10 20v-5h4v5"/>'},
-  '地推收入':{c:'#4C9A6C',d:'#6FB98C',i:'<path d="M12 21s-6.3-5.3-6.3-10.3a6.3 6.3 0 0 1 12.6 0C18.3 15.7 12 21 12 21Z"/><circle cx="12" cy="10.6" r="2.3"/>'}
+  '餐饮':{c:'#E86A2D',d:'#F59A52',i:'<circle cx="12" cy="5.2" r="1.3"/><path d="M12 6.5v1.6"/><path d="M4.2 16.4a7.8 7.8 0 0 1 15.6 0"/><path d="M3.2 19.4h17.6"/>'},
+  '交通':{c:'#4A7FD4',d:'#7AA7E8',i:'<path d="M4.8 18v-4.4l2.4-6.4A3 3 0 0 1 10 5.2h4a3 3 0 0 1 2.8 2l2.4 6.4V18"/><path d="M4.8 18h14.4"/><path d="M7.2 13.2h9.6"/><circle cx="7.6" cy="15.7" r="1.05" fill="currentColor" stroke="none"/><circle cx="16.4" cy="15.7" r="1.05" fill="currentColor" stroke="none"/><path d="M6.9 20.6h2.6M14.5 20.6h2.6"/>'},
+  '房租':{c:'#6C6BD9',d:'#9796E8',i:'<path d="M3.6 11.2 12 3.6l8.4 7.6"/><path d="M5.9 9.6V20.4h12.2V9.6"/><path d="M9.9 20.4v-4.6a2.1 2.1 0 0 1 4.2 0v4.6"/>'},
+  '购物':{c:'#D6578B',d:'#E87FA9',i:'<path d="M5.4 8.2h13.2l-1.05 12.2H6.45L5.4 8.2Z"/><path d="M9.1 10.8V6.9a2.9 2.9 0 0 1 5.8 0v3.9"/>'},
+  '通讯':{c:'#11998E',d:'#3EC6B8',i:'<rect x="6.7" y="3.2" width="10.6" height="17.6" rx="3"/><path d="M10.7 17.9h2.6"/>'},
+  '医疗':{c:'#E05252',d:'#F07B7B',i:'<path d="M12 20.6S3.7 15.7 3.7 10.4A4.65 4.65 0 0 1 12 7.3a4.65 4.65 0 0 1 8.3 3.1c0 5.3-8.3 10.2-8.3 10.2Z"/><path d="M6.4 12.1h2.7l1.5-2.9 2.9 5.2 1.5-2.3h2.6"/>'},
+  '学习':{c:'#8A5FD6',d:'#AC86E8',i:'<path d="M12 6.6C10.1 4.9 7.2 4.3 4.2 4.9v13.9c3-.6 5.9 0 7.8 1.7 1.9-1.7 4.8-2.3 7.8-1.7V4.9c-3-.6-5.9 0-7.8 1.7Z"/><path d="M12 6.6v13.9"/>'},
+  '娱乐':{c:'#C98A12',d:'#E8B33C',i:'<circle cx="12" cy="12" r="8.6"/><path d="M10.3 8.9v6.2c0 .65.72 1.05 1.28.72l4.7-3.1a.85.85 0 0 0 0-1.44l-4.7-3.1c-.56-.33-1.28.07-1.28.72Z" fill="currentColor" stroke="none"/>'},
+  '其他支出':{c:'#8A919C',d:'#A6ADB8',i:'<rect x="4.1" y="4.1" width="6.8" height="6.8" rx="2"/><rect x="13.1" y="4.1" width="6.8" height="6.8" rx="2"/><rect x="4.1" y="13.1" width="6.8" height="6.8" rx="2"/><rect x="13.1" y="13.1" width="6.8" height="6.8" rx="2"/>'},
+  '工资':{c:'#24965A',d:'#4CC07A',i:'<rect x="3.6" y="8" width="16.8" height="11.6" rx="2.6"/><path d="M9.1 8V6.5A2.5 2.5 0 0 1 11.6 4h.8a2.5 2.5 0 0 1 2.5 2.5V8"/><path d="M3.6 13.1h16.8"/><path d="M10.6 13.1v1.7h2.8v-1.7"/>'},
+  '副业':{c:'#7CB342',d:'#9CCC65',i:'<path d="m12 3.7 8.6 4.7L12 13.1 3.4 8.4 12 3.7Z"/><path d="m4.7 13.3 7.3 4 7.3-4"/><path d="m4.7 16.9 7.3 4 7.3-4"/>'},
+  '投资收益':{c:'#0E9F7A',d:'#35C4A0',i:'<path d="M4.2 3.8v15.4a1 1 0 0 0 1 1h14.6"/><path d="m7.2 15.8 3.8-3.9 3 3 5-5.6"/><path d="M15.4 9.1h3.8v3.8"/>'},
+  '其他收入':{c:'#5FA89A',d:'#82C4B6',i:'<circle cx="12" cy="12" r="8.6"/><path d="M12 8.7v6.6M8.7 12h6.6"/>'},
+  '内部转账':{c:'#8A919C',d:'#A6ADB8',i:'<path d="M4.2 8.6h12.9M14.1 5.6l3 3-3 3"/><path d="M19.8 15.4H6.9M9.9 12.4l-3 3 3 3"/>'},
+  '转账':{c:'#8A919C',d:'#A6ADB8',i:'<path d="M4.2 8.6h12.9M14.1 5.6l3 3-3 3"/><path d="M19.8 15.4H6.9M9.9 12.4l-3 3 3 3"/>'},
+  '居住':{c:'#6C6BD9',d:'#9796E8',i:'<path d="M3.6 11.2 12 3.6l8.4 7.6"/><path d="M5.9 9.6V20.4h12.2V9.6"/><path d="M9.9 20.4v-4.6a2.1 2.1 0 0 1 4.2 0v4.6"/>'},
+  '地推收入':{c:'#4C9A6C',d:'#6FB98C',i:'<path d="M12 20.8S5.7 15.5 5.7 10.5a6.3 6.3 0 0 1 12.6 0c0 5-6.3 10.3-6.3 10.3Z"/><circle cx="12" cy="10.5" r="2.4"/>'}
 };
 function catVisual(cat,type){
   return CAT_VISUAL[cat]||(type==='transfer'?CAT_VISUAL['内部转账']:type==='income'?CAT_VISUAL['其他收入']:CAT_VISUAL['其他支出']);
 }
 function catIconSVG(cat,type){
   const v=catVisual(cat,type);
-  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${v.i}</svg>`;
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${v.i}</svg>`;
 }
 function catVars(cat,type){
   const v=catVisual(cat,type);
@@ -262,10 +264,10 @@ function setTab(name){ui.tab=name;render();}
 function renderTabs(){
   // Brief section 5 navigation: 首页 / 交易 / 记一笔 (centre) / 统计 / 我的.
   const icon={
-    home:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5"/><path d="M6.5 9.8V20h11V9.8"/></svg>',
-    tx:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 6h12M8.5 12h12M8.5 18h12"/><circle cx="4.5" cy="6" r="1.1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1.1" fill="currentColor" stroke="none"/></svg>',
+    home:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5"/><path d="M6.5 9.8V20h11V9.8"/></svg>',
+    tx:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 6h12M8.5 12h12M8.5 18h12"/><circle cx="4.5" cy="6" r="1.1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1.1" fill="currentColor" stroke="none"/></svg>',
     stats:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M5.5 20v-9M12 20V4.5M18.5 20v-6.5"/></svg>',
-    mine:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.2-3.2 3.8-4.8 7-4.8s5.8 1.6 7 4.8"/></svg>'
+    mine:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.2-3.2 3.8-4.8 7-4.8s5.8 1.6 7 4.8"/></svg>'
   };
   const tabBtn=([k,label])=>`<button data-tab="${k}" aria-pressed="${ui.tab===k}" aria-label="切换到${label}"><span class="tab-ic">${icon[k]}</span><span class="tab-lb">${label}</span></button>`;
   $('#tabNav').innerHTML=`

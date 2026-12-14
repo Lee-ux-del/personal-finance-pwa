@@ -792,15 +792,15 @@ dialog{box-shadow:0 16px 48px rgba(23,25,28,0.22),inset 0 1px 0 rgba(255,255,255
 
 /* Category icons + color (v32): one hue per category, shared everywhere.
    --cat = light hue, --cat-d = dark hue (set inline from CAT_VISUAL). */
-.circle.cat-ic{background:color-mix(in srgb,var(--cat) 15%,transparent);color:var(--cat)}
-.circle.cat-ic svg{width:19px;height:19px;display:block}
-.chips button{display:inline-flex;align-items:center;gap:5px;padding:8px 13px;min-height:36px}
+.circle.cat-ic{width:40px;height:40px;background:color-mix(in srgb,var(--cat) 15%,transparent);color:var(--cat)}
+.circle.cat-ic svg{width:22px;height:22px;display:block}
+.chips button{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;min-height:38px}
 .chip-ic{display:inline-flex;color:var(--cat);flex-shrink:0}
-.chip-ic svg{width:15px;height:15px;display:block}
+.chip-ic svg{width:20px;height:20px;display:block}
 .chips button[aria-pressed="true"] .chip-ic{color:var(--on-ink)}
 .cat-name{display:inline-flex;align-items:center;gap:6px;min-width:0}
 .rank-ic{display:inline-flex;color:var(--cat);flex-shrink:0}
-.rank-ic svg{width:15px;height:15px;display:block}
+.rank-ic svg{width:18px;height:18px;display:block}
 @media (prefers-color-scheme:dark){
   .circle.cat-ic{background:color-mix(in srgb,var(--cat-d) 24%,transparent);color:var(--cat-d)}
   .chip-ic{color:var(--cat-d)}
