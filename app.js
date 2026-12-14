@@ -6,6 +6,39 @@ const INC_CATS=["工资","副业","投资收益","其他收入"];
 const EXP_CATS=["餐饮","交通","房租","购物","通讯","医疗","学习","娱乐","其他支出"];
 const SEC_CATS=["支付","银行","邮箱","社交","投资","其他"];
 const ALLOC_COLORS=["#4778E8","#7FA3EF","#A9C2F5","#C9CDD4","#878E99","#5C636E","#DEE1E7"];
+// Category visual system (v32): one hue + line icon per category, shared by
+// add-form chips, transaction badges, home recent list and stats ranking.
+// c = light-mode hue, d = dark-mode hue, i = inner SVG (24 viewBox, stroke).
+const CAT_VISUAL={
+  '餐饮':{c:'#E86A2D',d:'#F59A52',i:'<path d="M4 13h16a8 8 0 0 1-16 0Z"/><path d="M9.5 9c0-1.6 1-1.9 1-3.5M14.5 9c0-1.6 1-1.9 1-3.5"/>'},
+  '交通':{c:'#4A7FD4',d:'#7AA7E8',i:'<path d="M5.5 15.5 7 9.8A2 2 0 0 1 8.9 8.3h6.2a2 2 0 0 1 1.9 1.5l1.5 5.7"/><path d="M4 15.5h16V19h-2.2M4 19h2.2"/><circle cx="7.6" cy="19" r="1.7"/><circle cx="16.4" cy="19" r="1.7"/><path d="M9.3 19h5.4"/>'},
+  '房租':{c:'#6C6BD9',d:'#9796E8',i:'<path d="M4 11.5 12 4l8 7.5"/><path d="M6.5 9.8V20h11V9.8"/><path d="M10 20v-5h4v5"/>'},
+  '购物':{c:'#D6578B',d:'#E87FA9',i:'<path d="M6 8h12l-1.1 12H7.1L6 8Z"/><path d="M9 10.5V6.5a3 3 0 0 1 6 0v4"/>'},
+  '通讯':{c:'#11998E',d:'#3EC6B8',i:'<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 17.8h2"/>'},
+  '医疗':{c:'#E05252',d:'#F07B7B',i:'<path d="M12 20.2S4.8 15.9 3.2 11.6A4.9 4.9 0 0 1 12 7.4a4.9 4.9 0 0 1 8.8 4.2c-1.6 4.3-8.8 8.6-8.8 8.6Z"/><path d="M5.8 12h2.7l1.4-2.4 2.7 4.3 1.4-1.9h4.2"/>'},
+  '学习':{c:'#8A5FD6',d:'#AC86E8',i:'<path d="M5 4.5h11.5A2.5 2.5 0 0 1 19 7v12.5H8A3 3 0 0 1 5 16.5v-12Z"/><path d="M5 16.5A3 3 0 0 1 8 13.5h11"/>'},
+  '娱乐':{c:'#C98A12',d:'#E8B33C',i:'<rect x="3" y="8" width="18" height="9.5" rx="4.75"/><path d="M8 10.8v3.4M6.3 12.5h3.4"/><circle cx="15.8" cy="11.4" r="0.7" fill="currentColor" stroke="none"/><circle cx="18" cy="13.8" r="0.7" fill="currentColor" stroke="none"/>'},
+  '其他支出':{c:'#8A919C',d:'#A6ADB8',i:'<rect x="4.5" y="4.5" width="6.5" height="6.5" rx="1.8"/><rect x="13" y="4.5" width="6.5" height="6.5" rx="1.8"/><rect x="4.5" y="13" width="6.5" height="6.5" rx="1.8"/><rect x="13" y="13" width="6.5" height="6.5" rx="1.8"/>'},
+  '工资':{c:'#24965A',d:'#4CC07A',i:'<rect x="3.5" y="8" width="17" height="11" rx="2.5"/><path d="M9 8V6.2A2.2 2.2 0 0 1 11.2 4h1.6A2.2 2.2 0 0 1 15 6.2V8"/><path d="M3.5 13.2h17"/>'},
+  '副业':{c:'#7CB342',d:'#9CCC65',i:'<path d="m12 4 8.5 4.6L12 13.2 3.5 8.6 12 4Z"/><path d="m4.6 13.4 7.4 4 7.4-4"/>'},
+  '投资收益':{c:'#0E9F7A',d:'#35C4A0',i:'<path d="M4 4v15.5h16"/><path d="m7 14.5 4-4 3 3 5-6"/><path d="M15.2 7.5H19v3.8"/>'},
+  '其他收入':{c:'#5FA89A',d:'#82C4B6',i:'<circle cx="12" cy="12" r="8.2"/><path d="M12 8.5v7M8.5 12h7"/>'},
+  '内部转账':{c:'#8A919C',d:'#A6ADB8',i:'<path d="M4 8h12.5M13.5 5 16.5 8l-3 3"/><path d="M20 16H7.5M10.5 13l-3 3 3 3"/>'},
+  '转账':{c:'#8A919C',d:'#A6ADB8',i:'<path d="M4 8h12.5M13.5 5 16.5 8l-3 3"/><path d="M20 16H7.5M10.5 13l-3 3 3 3"/>'},
+  '居住':{c:'#6C6BD9',d:'#9796E8',i:'<path d="M4 11.5 12 4l8 7.5"/><path d="M6.5 9.8V20h11V9.8"/><path d="M10 20v-5h4v5"/>'},
+  '地推收入':{c:'#4C9A6C',d:'#6FB98C',i:'<path d="M12 21s-6.3-5.3-6.3-10.3a6.3 6.3 0 0 1 12.6 0C18.3 15.7 12 21 12 21Z"/><circle cx="12" cy="10.6" r="2.3"/>'}
+};
+function catVisual(cat,type){
+  return CAT_VISUAL[cat]||(type==='transfer'?CAT_VISUAL['内部转账']:type==='income'?CAT_VISUAL['其他收入']:CAT_VISUAL['其他支出']);
+}
+function catIconSVG(cat,type){
+  const v=catVisual(cat,type);
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${v.i}</svg>`;
+}
+function catVars(cat,type){
+  const v=catVisual(cat,type);
+  return `--cat:${v.c};--cat-d:${v.d}`;
+}
 const emptyState=()=>({assets:[],transactions:[],settings:{monthlyBudgetCents:0,emergencyMonths:6,netMode:'with',selectedMonth:'',hideAmounts:false},budgets:[],alerts:[],security:[]});
 function todayStr(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
 function monthNow(){return todayStr().slice(0,7);}
@@ -372,7 +405,7 @@ function renderStats(){
     const spent=state.transactions.filter(x=>x.type==='expense'&&x.date&&x.date.slice(0,7)===viewMonth&&x.category===b.category).reduce((s,x)=>s+Number(x.amountCents||0),0);
     const pct=b.amountCents>0?Math.min(100,Math.round((spent/b.amountCents)*100)):0;
     const over=spent>b.amountCents;
-    return `<div class="cat-budget"><div class="top"><span class="cat">${esc(b.category)}</span><span class="vals ${over?'over':''}">${amt(spent)} / ${amt(b.amountCents)}${over?` · 超了 ${amt(spent-b.amountCents)}`:''}</span><span class="spacer"></span><button data-budget-edit="${b.id}" aria-label="修改 ${esc(b.category)} 预算">改</button><button class="x" data-budget-del="${b.id}" aria-label="删除 ${esc(b.category)} 预算">×</button></div><div class="bar thin"><i style="width:${pct}%;background:${over?'var(--danger)':pct>=80?'var(--warn)':'var(--accent)'}"></i></div></div>`;
+    return `<div class="cat-budget"><div class="top"><span class="cat cat-name" style="${catVars(b.category,'expense')}"><span class="rank-ic">${catIconSVG(b.category,'expense')}</span>${esc(b.category)}</span><span class="vals ${over?'over':''}">${amt(spent)} / ${amt(b.amountCents)}${over?` · 超了 ${amt(spent-b.amountCents)}`:''}</span><span class="spacer"></span><button data-budget-edit="${b.id}" aria-label="修改 ${esc(b.category)} 预算">改</button><button class="x" data-budget-del="${b.id}" aria-label="删除 ${esc(b.category)} 预算">×</button></div><div class="bar thin"><i style="width:${pct}%;background:${over?'var(--danger)':pct>=80?'var(--warn)':'var(--accent)'}"></i></div></div>`;
   }).join('');
   const nextDisabled=viewMonth>=cur;
   $('#page-stats').innerHTML=`
@@ -416,7 +449,7 @@ function renderStats(){
     </section>
     <section class="card card-sm">
       <h3>${ymLabel(viewMonth)}分类消费排行</h3>
-      ${expEntries.length===0?'<p class="muted-text">这个月还没有支出记录。</p>':expEntries.map(([c,v])=>{const b=budgetByCat.get(c);const over=b?v>b.amountCents:false;return `<div class="expbar-row"><div class="top"><span>${esc(c)}${b?` <span class="dim">· 预算 ${amt(b.amountCents)}</span>`:''}</span><span class="${over?'over':''}" style="font-weight:500">${amt(v)} <span class="dim">${viewStats.expense>0?Math.round((v/viewStats.expense)*100):0}%</span>${over?' · 已超支':''}</span></div><div class="bar thinner"><i style="width:${(v/maxExp)*100}%;background:${over?'var(--danger)':'var(--accent)'}"></i></div></div>`;}).join('')}
+      ${expEntries.length===0?'<p class="muted-text">这个月还没有支出记录。</p>':expEntries.map(([c,v])=>{const b=budgetByCat.get(c);const over=b?v>b.amountCents:false;return `<div class="expbar-row"><div class="top"><span class="cat-name" style="${catVars(c,'expense')}"><span class="rank-ic">${catIconSVG(c,'expense')}</span>${esc(c)}${b?` <span class="dim">· 预算 ${amt(b.amountCents)}</span>`:''}</span><span class="${over?'over':''}" style="font-weight:500">${amt(v)} <span class="dim">${viewStats.expense>0?Math.round((v/viewStats.expense)*100):0}%</span>${over?' · 已超支':''}</span></div><div class="bar thinner"><i style="width:${(v/maxExp)*100}%;background:${over?'var(--danger)':catVisual(c,'expense').c}"></i></div></div>`;}).join('')}
     </section>
     <section class="card card-sm" id="catBudgetCard">
       <div class="row-between"><h2>预算分析</h2><span class="dim">${budget>0?`总预算已用 ${budgetPct}%`:'未设置总预算'}</span></div>
@@ -471,10 +504,9 @@ function txRowHTML(tx,actions,opts){
   const isTransfer=tx.type==='transfer';
   const title=isTransfer?(tx.note||'内部转账'):(tx.note||tx.category);
   const label=txAccountLabel(tx);
-  const circle=isTransfer?'转':String(tx.category||'').slice(0,1);
   const cls=isTransfer?'tr':tx.type==='income'?'in':'out';
   return `<div class="txrow${actions?' tappable':''}"${actions?` data-tx-edit="${tx.id}" role="button" tabindex="0" aria-label="编辑流水 ${esc(tx.note||tx.category)}"`:''}>
-    <span class="circle ${cls}">${esc(circle)}</span>
+    <span class="circle cat-ic ${cls}" style="${catVars(tx.category,tx.type)}">${catIconSVG(tx.category,tx.type)}</span>
     <div class="main"><p class="title"><span class="tname">${esc(title)}</span></p>
     <p class="sub">${opts&&opts.hideDate?'':`${esc(tx.date)} · `}${esc(tx.category)}${label?` · ${esc(label)}`:''}</p></div>
     <span class="amt ${tx.type==='income'?'inc':isTransfer?'tr':''}">${isTransfer?'':tx.type==='income'?'+':'−'}${amtHTML(tx.amountCents)}</span>
@@ -712,7 +744,7 @@ function txFormHTML(){
         <input name="amount" type="number" inputmode="decimal" min="0" step="0.01" value="${amount}" placeholder="0.00" aria-label="金额（元）">
       </div>
       <div id="txCatWrap" class="${type==='transfer'?'hidden':''}">
-        <div class="chips" id="txCatChips" role="group" aria-label="流水分类">${cats.map(c=>`<button type="button" data-cat="${c}" aria-pressed="${c===cat}" aria-label="分类 ${c}">${c}</button>`).join('')}</div>
+        <div class="chips" id="txCatChips" role="group" aria-label="流水分类">${cats.map(c=>`<button type="button" data-cat="${c}" aria-pressed="${c===cat}" aria-label="分类 ${c}" style="${catVars(c,type)}"><span class="chip-ic">${catIconSVG(c,type)}</span>${c}</button>`).join('')}</div>
         <input type="hidden" name="category" value="${cat}">
       </div>
       <div class="field"><label>日期<input name="date" type="date" value="${date}"></label></div>
