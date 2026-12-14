@@ -1586,7 +1586,14 @@ $('#importFile').addEventListener('change',async e=>{
 });
 if('serviceWorker'in navigator&&location.protocol!=='file:'){
   const hadController=!!navigator.serviceWorker.controller;
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+  window.addEventListener('load',()=>{
+    navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(reg=>{
+      reg.update().catch(()=>{});
+      document.addEventListener('visibilitychange',()=>{
+        if(document.visibilityState==='visible')reg.update().catch(()=>{});
+      });
+    }).catch(()=>{});
+  });
   // sw.js skipWaiting()s on install, so a new version takes over at once;
   // surface a gentle click-to-refresh banner instead of reloading under
   // the user's fingers mid-entry. Cache strategy itself is unchanged.
