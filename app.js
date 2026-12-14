@@ -63,6 +63,9 @@ const yuanShort=c=>{if(Math.abs(Number(c)||0)>=1000000)return `¥${((Number(c)||
 // stays for the transient quick-entry receipt and data export.
 const amt=c=>state.settings.hideAmounts?'••••':yuan(c);
 const amtShort=c=>state.settings.hideAmounts?'••••':yuanShort(c);
+// Display-only amount: ¥ and decimals step back so the integer part carries
+// the hierarchy. Text contexts (toast/confirm/options) keep plain amt().
+const amtHTML=c=>{if(state.settings.hideAmounts)return '••••';const v=(Number(c)||0)/100;const a=Math.abs(v);const s=a.toLocaleString('zh-CN',{minimumFractionDigits:a%1===0?0:2,maximumFractionDigits:2});const p=s.split('.');return `${v<0?'<span class="sign">−</span>':''}<span class="cur">¥</span>${p[0]}${p[1]?`<span class="dec">.${p[1]}</span>`:''}`;};
 const yuanToCents=v=>Math.round((Number(v)||0)*100);
 const newId=()=>crypto.randomUUID?crypto.randomUUID():`${Date.now()}-${Math.random().toString(16).slice(2)}`;
 function persist(){try{localStorage.setItem(STORE_KEY,JSON.stringify(state));}catch(e){}render();}
@@ -248,6 +251,7 @@ function eyeIcon(hidden){
     ? '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.9A9.8 9.8 0 0 1 12 5.8c5 0 8.7 3.9 10 6.2a13.6 13.6 0 0 1-2.7 3.4M6.6 6.9A13.4 13.4 0 0 0 2 12c1.3 2.3 5 6.2 10 6.2 1.5 0 2.9-.3 4.1-.9"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>'
     : '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12c1.3-2.3 5-6.2 10-6.2S20.7 9.7 22 12c-1.3 2.3-5 6.2-10 6.2S3.3 14.3 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
 }
+function heroNumClass(cents){const n=String(Math.abs(Math.round((Number(cents)||0)/100))).length;return n>=9?' xlong':n>=7?' long':'';}
 function renderHero(){
   const t=computeTotals(),risk=computeRisk(t),trend=trendPoints();
   const heroEl=$('#hero');
@@ -261,7 +265,7 @@ function renderHero(){
     heroEl.innerHTML=`
     <button class="hero-slim-row" id="heroSlimBtn" aria-label="查看净资产总览">
       <span class="hero-slim-lbl">${withModeSlim?'净资产（含不动）':'可用净资产（不含不动）'}</span>
-      <span class="font-ledger hero-slim-val">${amt(withModeSlim?t.net:t.availableNet)}</span>
+      <span class="font-ledger hero-slim-val">${amtHTML(withModeSlim?t.net:t.availableNet)}</span>
       <span class="dim" aria-hidden="true">›</span>
     </button>`;
     $('#heroSlimBtn').addEventListener('click',()=>setTab('home'));
@@ -274,30 +278,29 @@ function renderHero(){
   const illiqPct=t.totalAssets>0?100-availPct:0;
   $('#hero').innerHTML=`
     <div class="hero-top">
-      <div class="hero-eyebrow-row"><p class="hero-eyebrow">净资产 · NET WORTH</p><button class="eye-btn" id="eyeToggle" aria-label="${state.settings.hideAmounts?'显示金额':'隐藏金额'}" aria-pressed="${state.settings.hideAmounts}">${eyeIcon(state.settings.hideAmounts)}</button></div>
+      <div class="hero-eyebrow-row"><p class="hero-eyebrow">${withMode?'净资产':'可用净资产'}</p><button class="eye-btn" id="eyeToggle" aria-label="${state.settings.hideAmounts?'显示金额':'隐藏金额'}" aria-pressed="${state.settings.hideAmounts}">${eyeIcon(state.settings.hideAmounts)}</button></div>
       <div class="seg" role="group" aria-label="净资产口径切换">
-        <button data-nw="with" aria-pressed="${withMode}" aria-label="净资产口径：含不动资产">含不动资产</button>
-        <button data-nw="without" aria-pressed="${!withMode}" aria-label="净资产口径：不含不动资产">不含不动资产</button>
+        <button data-nw="with" aria-pressed="${withMode}" aria-label="净资产口径：含不动资产">含不动</button>
+        <button data-nw="without" aria-pressed="${!withMode}" aria-label="净资产口径：不含不动资产">不含不动</button>
       </div>
     </div>
     <div>
-      <p class="hero-label">${withMode?'净资产（含不动资产）':'可用净资产（不含不动资产）'}</p>
-      <p class="font-ledger hero-num">${amt(withMode?t.net:t.availableNet)}</p>
-      <p class="hero-sub">${withMode?`总资产 ${amt(t.totalAssets)} − 总负债 ${amt(t.totalLiab)}`:`可用资产 ${amt(t.available)} − 总负债 ${amt(t.totalLiab)}`}${withMode&&trend.length>=2?` · 较上月 ${trendDelta>=0?'+':'−'}${amt(Math.abs(trendDelta))}`:''}</p>
+      <p class="font-ledger hero-num${heroNumClass(withMode?t.net:t.availableNet)}">${amtHTML(withMode?t.net:t.availableNet)}</p>
+      <p class="hero-sub">${state.assets.length===0&&state.transactions.length===0?'去「我的」添加资产，或点底部「记一笔」开始':`${withMode?`总资产 ${amt(t.totalAssets)} − 总负债 ${amt(t.totalLiab)}`:`可用资产 ${amt(t.available)} − 总负债 ${amt(t.totalLiab)}`}${withMode&&trend.length>=2?` · 较上月 ${trendDelta>=0?'+':'−'}${amt(Math.abs(trendDelta))}`:''}`}</p>
     </div>
     <div class="hero-grid">
       <div class="hero-split">
-        <div class="split-row"><span class="lbl">总资产（可用 + 不动）</span><span class="font-ledger val">${amt(t.totalAssets)}</span></div>
+        <div class="split-row"><span class="lbl">总资产</span><span class="font-ledger val">${amtHTML(t.totalAssets)}</span></div>
         <div class="split-bar" role="img" aria-label="总资产构成：可用资产占 ${availPct}%，不动资产占 ${illiqPct}%"><i style="width:${availPct}%;background:var(--accent)"></i><i style="width:${illiqPct}%;background:var(--accent2)"></i></div>
         <div class="split-cols">
-          <div><p class="lbl"><span class="dot" style="background:var(--accent)"></span>可用资产 · 能直接花</p><p class="font-ledger val">${amt(t.available)}</p><p class="pct">占总资产 ${availPct}%</p></div>
-          <div><p class="lbl"><span class="dot" style="background:var(--accent2)"></span>不动资产 · 不能直接花</p><p class="font-ledger val">${amt(t.illiquid)}</p><p class="pct">占总资产 ${illiqPct}%</p></div>
+          <div><p class="lbl"><span class="dot" style="background:var(--accent)"></span>可用资产</p><p class="font-ledger val">${amtHTML(t.available)} <span class="pct">${availPct}%</span></p></div>
+          <div><p class="lbl"><span class="dot" style="background:var(--accent2)"></span>不动资产</p><p class="font-ledger val">${amtHTML(t.illiquid)} <span class="pct">${illiqPct}%</span></p></div>
         </div>
       </div>
       <div class="hero-minis">
-        <div class="mini"><p class="lbl">本月收入</p><p class="font-ledger val">${amt(t.monthIncome)}</p></div>
-        <div class="mini"><p class="lbl">本月支出</p><p class="font-ledger val">${amt(t.monthExpense)}</p></div>
-        <div class="mini"><p class="lbl">本月结余</p><p class="font-ledger val ${t.monthNet<0?'danger-text':''}">${amt(t.monthNet)}</p></div>
+        <div class="mini"><p class="lbl">本月收入</p><p class="font-ledger val">${amtHTML(t.monthIncome)}</p></div>
+        <div class="mini"><p class="lbl">本月支出</p><p class="font-ledger val">${amtHTML(t.monthExpense)}</p></div>
+        <div class="mini"><p class="lbl">本月结余</p><p class="font-ledger val ${t.monthNet<0?'danger-text':''}">${amtHTML(t.monthNet)}</p></div>
       </div>
     </div>
     <button class="risk-btn" id="heroRiskBtn" aria-label="查看风控详情">
@@ -325,10 +328,9 @@ function renderHome(){
     <section class="card span7">
       <div class="row-between"><h2>本月预算</h2><span class="dim">${budget>0?`已用 ${budgetPct}%`:'未设置'}</span></div>
       ${budget>0?`${budgetBarHTML(budgetPct)}<p class="muted-text">已花 ${amt(t.monthExpense)} / 预算 ${amt(budget)}，还剩 ${amt(Math.max(0,budget-t.monthExpense))}</p>`:`<p class="muted-text">去「我的」页底部设置月度预算，超支会更直观。</p>`}
-      <p style="font-size:13px;margin-top:4px">本月结余 <b class="${t.monthNet>=0?'ok-text':'danger-text'}">${amt(t.monthNet)}</b> · 可用资产 ${amt(t.available)}</p>
     </section>
     <section class="card span7">
-      <div class="row-between"><h2>净资产趋势 <span style="font-size:12px;font-weight:400;color:var(--dim)">（含不动资产口径 · 趋势为估算值）</span></h2>${trend.length>=2?`<span class="dim ${trendDelta>=0?'good':'bad'}" style="font-size:12px;font-weight:500">较上月 ${trendDelta>=0?'+':'−'}${amt(Math.abs(trendDelta))}</span>`:''}</div>
+      <div class="row-between"><h2>净资产趋势</h2><span class="dim">含不动 · 估算</span></div>
       ${trend.length===0?'<p class="muted-text">暂无趋势数据。</p>':trend.length===1?`<p class="muted-text">${ymLabel(trend[0].month)}净资产 ${amt(trend[0].netWorthCents)}。从这个月起每月自动记录，往后就能看到曲线了。</p>`:`
       <div class="trend" role="img" aria-label="近 ${trend.length} 个月净资产走势，最新 ${amt(trend[trend.length-1].netWorthCents)}">
         ${trend.map((p,i)=>{const h=Math.max(6,Math.round(((p.netWorthCents-trendMin)/Math.max(1,trendMax-trendMin))*100));const isLast=i===trend.length-1;const showVal=isLast||i===0||p.netWorthCents===trendMax;return `<div class="trend-col"><span class="tval">${showVal?amtShort(p.netWorthCents):''}</span><div class="tbar ${isLast?'last':''}" style="height:${h*0.72}px;background:${isLast?'var(--accent)':'var(--accent2)'}"></div><span class="tmon">${Number(p.month.slice(5))}月</span></div>`;}).join('')}
@@ -336,10 +338,11 @@ function renderHome(){
     </section>
     <section class="span7">
       <div class="sec-head"><h2>最近交易</h2><button id="gotoTx">全部 ›</button></div>
-      <div class="list-card" style="margin-top:8px">${recent.length===0?'<p class="empty">暂无交易，点底部「记一笔」记第一笔。</p>':recent.map(tx=>txRowHTML(tx,false)).join('')}</div>
+      <div class="list-card" style="margin-top:8px">${recent.length===0?'<p class="empty">暂无交易，点底部「记一笔」记第一笔。</p>':recent.map(tx=>txRowHTML(tx,true)).join('')}</div>
     </section>
   </div>`;
   $('#gotoTx').addEventListener('click',()=>setTab('tx'));
+  bindTxRowActions($('#page-home'));
 }
 function renderStats(){
   const t=computeTotals();
@@ -378,7 +381,7 @@ function renderStats(){
       <div class="row-between"><h2>收支对比</h2><span class="dim">近 6 个月 · 点月份看明细</span></div>
       <div class="cmp" role="group" aria-label="近 6 个月收入支出对比">
         ${cmp.map(x=>`<button type="button" class="cmp-col ${x.m===cur?'cur':''}" data-cmp-month="${x.m}" aria-label="查看 ${ymLabel(x.m)} 交易，收入 ${amt(x.income)}，支出 ${amt(x.expense)}">
-          <span class="cmp-val">${amtShort(Math.max(x.income,x.expense))}</span>
+          <span class="cmp-val">${x.m===cur?amtShort(Math.max(x.income,x.expense)):''}</span>
           <span class="cmp-bars"><span class="cmp-bar inc" style="height:${Math.max(2,Math.round((x.income/cmpMax)*88))}px"></span><span class="cmp-bar exp" style="height:${Math.max(2,Math.round((x.expense/cmpMax)*88))}px"></span></span>
           <span class="cmp-mon">${Number(x.m.slice(5))}月</span>
         </button>`).join('')}
@@ -388,9 +391,9 @@ function renderStats(){
     <section class="card card-sm">
       <div class="row-between"><h2>${year} 年统计</h2><span class="dim">点月份看明细</span></div>
       <div class="month-stats">
-        <div><p class="font-ledger v inc">${amt(yInc)}</p><p class="l">今年收入</p></div>
-        <div><p class="font-ledger v">${amt(yExp)}</p><p class="l">今年支出</p></div>
-        <div><p class="font-ledger v ${yInc-yExp<0?'neg':''}">${amt(yInc-yExp)}</p><p class="l">今年结余</p></div>
+        <div><p class="font-ledger v inc">${amtHTML(yInc)}</p><p class="l">今年收入</p></div>
+        <div><p class="font-ledger v">${amtHTML(yExp)}</p><p class="l">今年支出</p></div>
+        <div><p class="font-ledger v ${yInc-yExp<0?'neg':''}">${amtHTML(yInc-yExp)}</p><p class="l">今年结余</p></div>
       </div>
       <div class="year-bars" role="group" aria-label="${year} 年每月支出">
         ${yStats.map(x=>`<button type="button" class="year-col ${x.m===cur?'cur':''}" data-year-month="${x.m}" ${x.m>cur?'disabled':''} aria-label="查看 ${ymLabel(x.m)} 交易，支出 ${amt(x.expense)}">
@@ -398,7 +401,6 @@ function renderStats(){
           <span class="year-mon">${Number(x.m.slice(5))}</span>
         </button>`).join('')}
       </div>
-      <p class="muted-text">柱子是每月支出，蓝色是本月。</p>
     </section>
     <section class="card card-sm">
       <div class="month-switch">
@@ -407,9 +409,9 @@ function renderStats(){
         <button id="statsMonthNext" ${nextDisabled?'disabled':''} aria-label="下一个月">下月 ›</button>
       </div>
       <div class="month-stats">
-        <div><p class="font-ledger v inc">${amt(viewStats.income)}</p><p class="l">收入</p></div>
-        <div><p class="font-ledger v">${amt(viewStats.expense)}</p><p class="l">支出</p></div>
-        <div><p class="font-ledger v ${viewStats.balance<0?'neg':''}">${amt(viewStats.balance)}</p><p class="l">结余</p></div>
+        <div><p class="font-ledger v inc">${amtHTML(viewStats.income)}</p><p class="l">收入</p></div>
+        <div><p class="font-ledger v">${amtHTML(viewStats.expense)}</p><p class="l">支出</p></div>
+        <div><p class="font-ledger v ${viewStats.balance<0?'neg':''}">${amtHTML(viewStats.balance)}</p><p class="l">结余</p></div>
       </div>
     </section>
     <section class="card card-sm">
@@ -421,7 +423,7 @@ function renderStats(){
       ${budget>0?`${budgetBarHTML(budgetPct)}<p class="muted-text">本月已花 ${amt(t.monthExpense)} / 预算 ${amt(budget)}，还剩 ${amt(Math.max(0,budget-t.monthExpense))}</p>`:`<p class="muted-text">去「我的」页底部设置月度总预算。</p>`}
       <div class="divider">
         <div class="row-between"><h3>分类预算</h3><span class="dim">${ymLabel(viewMonth)}支出</span></div>
-        ${state.budgets.length===0?'<p class="muted-text">还没给分类设预算。下面选一个分类填金额，比如餐饮 800 元，超了会在这里标红、自动提醒里也会出现。</p>':''}
+        ${state.budgets.length===0?'<p class="muted-text">还没设分类预算，下面选分类填金额即可。</p>':''}
         ${budgetRows}
         <form class="budget-form" id="catBudgetForm" style="scroll-margin-top:96px">
           <select name="category" aria-label="预算分类">${EXP_CATS.map(c=>`<option>${c}</option>`).join('')}</select>
@@ -439,7 +441,7 @@ function renderStats(){
       <h2>资产配置</h2>
       ${alloc.length===0?'<p class="muted-text">还没有资产记录。去「我的」页添加你的银行卡、现金、基金等。</p>':`
       <div class="alloc-bar">${alloc.map((a,i)=>`<i style="width:${(a.sum/Math.max(1,t.totalAssets))*100}%;background:${ALLOC_COLORS[i%ALLOC_COLORS.length]}"></i>`).join('')}</div>
-      ${alloc.map((a,i)=>`<div class="alloc-row"><span class="dot" style="background:${ALLOC_COLORS[i%ALLOC_COLORS.length]}"></span><span class="grow">${esc(a.cat)}</span><span class="pct">${t.totalAssets>0?Math.round((a.sum/t.totalAssets)*100):0}%</span><span class="amt">${amt(a.sum)}</span></div>`).join('')}`}
+      ${alloc.map((a,i)=>`<div class="alloc-row"><span class="dot" style="background:${ALLOC_COLORS[i%ALLOC_COLORS.length]}"></span><span class="grow">${esc(a.cat)}</span><span class="pct">${t.totalAssets>0?Math.round((a.sum/t.totalAssets)*100):0}%</span><span class="amt">${amtHTML(a.sum)}</span></div>`).join('')}`}
     </section>
   </div>`;
   const gotoMonth=m=>{ui.flowMonth=m;state.settings.selectedMonth=m;persist();setTab('tx');};
@@ -465,37 +467,17 @@ function renderStats(){
     cbForm.scrollIntoView({behavior:'smooth',block:'center'});
   }));
 }
-// Soft category badge colours (rgba wash + saturated glyph) so list rows
-// scan by category at a glance, like mainstream bookkeeping apps.
-const CAT_BADGE={
-  '餐饮':['rgba(255,149,0,.16)','#C93400'],'交通':['rgba(99,99,102,.16)','#3A3A3C'],
-  '房租':['rgba(175,82,222,.14)','#7D2AE8'],'购物':['rgba(255,45,85,.12)','#C81E4E'],
-  '通讯':['rgba(100,210,160,.18)','#1E7A4C'],'医疗':['rgba(255,59,48,.12)','#C81E1E'],
-  '学习':['rgba(175,82,222,.14)','#7D2AE8'],'娱乐':['rgba(191,90,242,.14)','#9333C4'],
-  '其他支出':['rgba(142,142,147,.16)','#636366'],'工资':['rgba(52,199,89,.15)','#1B7A38'],
-  '地推收入':['rgba(52,199,89,.15)','#1B7A38'],'副业':['rgba(52,199,89,.15)','#1B7A38'],
-  '投资收益':['rgba(52,199,89,.15)','#1B7A38'],'其他收入':['rgba(100,210,160,.18)','#1E7A4C'],
-  '内部转账':['rgba(142,142,147,.16)','#636366'],
-  '现金':['rgba(52,199,89,.15)','#1B7A38'],'银行卡':['rgba(29,29,31,.10)','#1D1D1F'],
-  '基金':['rgba(175,82,222,.14)','#7D2AE8'],'股票':['rgba(255,59,48,.12)','#C81E1E'],
-  '加密货币':['rgba(255,149,0,.16)','#C93400'],'房产':['rgba(162,132,94,.18)','#7A5C33'],
-  '其他':['rgba(142,142,147,.16)','#636366'],'信用卡':['rgba(255,59,48,.12)','#C81E1E'],
-  '房贷':['rgba(175,82,222,.14)','#7D2AE8'],'车贷':['rgba(99,99,102,.16)','#3A3A3C'],
-  '消费贷':['rgba(255,149,0,.16)','#C93400'],'其他负债':['rgba(142,142,147,.16)','#636366']
-};
-function badgeStyle(cat){const c=CAT_BADGE[cat]||CAT_BADGE['其他'];return `background:${c[0]};color:${c[1]}`;}
 function txRowHTML(tx,actions,opts){
   const isTransfer=tx.type==='transfer';
   const title=isTransfer?(tx.note||'内部转账'):(tx.note||tx.category);
   const label=txAccountLabel(tx);
   const circle=isTransfer?'转':String(tx.category||'').slice(0,1);
   const cls=isTransfer?'tr':tx.type==='income'?'in':'out';
-  return `<div class="txrow">
-    <span class="circle ${cls}" style="${badgeStyle(tx.category)}">${esc(circle)}</span>
+  return `<div class="txrow${actions?' tappable':''}"${actions?` data-tx-edit="${tx.id}" role="button" tabindex="0" aria-label="编辑流水 ${esc(tx.note||tx.category)}"`:''}>
+    <span class="circle ${cls}">${esc(circle)}</span>
     <div class="main"><p class="title"><span class="tname">${esc(title)}</span></p>
     <p class="sub">${opts&&opts.hideDate?'':`${esc(tx.date)} · `}${esc(tx.category)}${label?` · ${esc(label)}`:''}</p></div>
-    <span class="amt ${tx.type==='income'?'inc':isTransfer?'tr':''}">${isTransfer?'':tx.type==='income'?'+':'−'}${amt(tx.amountCents)}</span>
-    ${actions?`<button class="link-btn" data-tx-edit="${tx.id}" aria-label="编辑流水 ${esc(tx.note||tx.category)}">编辑</button><button class="x-btn" data-tx-del="${tx.id}" aria-label="删除流水 ${esc(tx.note||tx.category)}">×</button>`:''}
+    <span class="amt ${tx.type==='income'?'inc':isTransfer?'tr':''}">${isTransfer?'':tx.type==='income'?'+':'−'}${amtHTML(tx.amountCents)}</span>
   </div>`;
 }
 
@@ -522,13 +504,11 @@ function renderAssets(){
           const isFund=k==='asset'&&a.category==='基金';
           const fundLine=isFund?(a.lastNav!=null?` · 净值 ${fmtNav(a.lastNav)}`:' · 未记录基准净值'):'';
           const msg=fundMsg&&String(fundMsg.assetId)===String(a.id)?`<p class="fund-msg${fundMsg.error?' err':''}">${esc(fundMsg.text)}</p>`:'';
-          return `<div class="asset-row">
-          <span class="circle" style="${badgeStyle(a.category)}">${esc(String(a.name||a.category).slice(0,1))}</span>
+          return `<div class="asset-row tappable" data-asset-edit="${a.id}" role="button" tabindex="0" aria-label="编辑 ${esc(a.name)}">
+          <span class="circle">${esc(String(a.name||a.category).slice(0,1))}</span>
           <div class="main"><p class="name">${esc(a.name)}</p><p class="sub">${esc(a.category)}${k==='asset'?` · ${a.liquidity==='illiquid'?'不动':'可用'}`:''}${a.institution&&!isFund?` · ${esc(a.institution)}`:''}${fundLine}${a.note&&!isFund?` · ${esc(a.note)}`:''}</p></div>
-          <span class="amt ${k==='liability'?'liab':''}">${amt(a.amountCents)}</span>
+          <span class="amt ${k==='liability'?'liab':''}">${amtHTML(a.amountCents)}</span>
           ${isFund?`<button class="link-btn fund-sync-btn" data-fund-sync="${a.id}" ${ui.fundSyncing===a.id?'disabled':''} aria-label="同步 ${esc(a.name)} 基金净值">${ui.fundSyncing===a.id?'同步中…':'同步净值'}</button>`:''}
-          <button class="link-btn" data-asset-edit="${a.id}" aria-label="编辑 ${esc(a.name)}">编辑</button>
-          <button class="x-btn" data-asset-del="${a.id}" aria-label="删除 ${esc(a.name)}">×</button>
         </div>${msg}`;
         }).join('')}
       </div>
@@ -536,9 +516,9 @@ function renderAssets(){
   }).join('');
   $('#mineAssets').innerHTML=`
   <div class="stack">
-    <p class="note-text">余额已和流水联动：在「记一笔」页记账时选这个账户，收入自动加、支出自动减，删流水自动回滚。这里仍可手动改余额对账。</p>
+    <p class="note-text">余额与流水联动，点账户可改余额对账。</p>
     ${assetNotice?`<p class="accent-text" style="font-size:13px;padding:0 4px">${esc(assetNotice)}</p>`:''}
-    <button class="btn-accent full" id="assetAddBtn" aria-label="添加资产或负债" style="border-radius:14px;padding:12px">＋ 添加资产 / 负债</button>
+    <button class="btn-tinted full" id="assetAddBtn" aria-label="添加资产或负债">＋ 添加资产 / 负债</button>
     ${show?`<form class="card scroll-mt" id="assetForm">
       ${ed?`<div class="edit-banner"><span>正在编辑「${esc(ed.name)}」，改完点保存修改即可</span><button type="button" id="assetCancelEdit">取消</button></div>`:''}
       <div class="stack-sm" style="margin-top:${ed?'12px':'0'}">
@@ -566,6 +546,7 @@ function renderAssets(){
         <p class="dim" style="font-size:12px">同步净值按“新净值 ÷ 基准净值”按比例调余额，不记流水。基准净值留空时，第一次同步只记录基准、余额不变。</p>`:''}
         <p class="err hidden" id="assetErr"></p>
         <button type="submit" class="btn-accent full" aria-label="保存资产">${ed?'保存修改':'添加'}</button>
+        ${ed?`<button type="button" class="btn-delete-row" id="assetDeleteBtn" aria-label="删除 ${esc(ed.name)}">删除这个账户</button>`:''}
       </div>
     </form>`:''}
     ${groups}
@@ -614,8 +595,9 @@ function renderAssets(){
     ui.assetEditing=b.dataset.assetEdit;ui.showAssetForm=true;ui.assetDraft=null;ui.assetNotice='';renderAssets();
     const f=$('#assetForm');if(f)f.scrollIntoView({behavior:'smooth',block:'start'});
   }));
-  $$('#mineAssets [data-asset-del]').forEach(b=>b.addEventListener('click',async()=>{
-    const aid=b.dataset.assetDel;
+  const assetDelBtn=$('#assetDeleteBtn');
+  if(assetDelBtn)assetDelBtn.addEventListener('click',async()=>{
+    const aid=ui.assetEditing;
     const a=account(aid);if(!a)return;
     const ok=await showConfirm({title:`删除「${a.name}」？`,body:`当前${a.kind==='liability'?'负债':'余额'} ${amt(a.amountCents)}。删除后，关联它的流水会变成未联动记录，历史流水本身保留。`,confirmText:'删除'});
     if(!ok)return;
@@ -623,8 +605,8 @@ function renderAssets(){
     state.assets=state.assets.filter(x=>String(x.id)!==String(aid));
     persist();
     showToast('已删除');
-  }));
-  $$('#mineAssets [data-fund-sync]').forEach(b=>b.addEventListener('click',()=>{syncFundNav(b.dataset.fundSync);}));
+  });
+  $$('#mineAssets [data-fund-sync]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();syncFundNav(b.dataset.fundSync);}));
 }
 function flowMonthStats(){const m=ui.flowMonth;const v=monthStats(m),p=monthStats(monthShift(m,-1));return {view:v,prev:p};}
 function diffLineHTML(cur,prev,label,invert){
@@ -680,18 +662,20 @@ function renderFlowList(){
   bindTxRowActions(el);
 }
 function bindTxRowActions(root){
+  if(!root)return;
   $$('[data-tx-edit]',root).forEach(b=>b.addEventListener('click',()=>startEditTx(b.dataset.txEdit)));
-  $$('[data-tx-del]',root).forEach(b=>b.addEventListener('click',async()=>{
-    const t=state.transactions.find(x=>String(x.id)===String(b.dataset.txDel));
-    if(!t)return;
-    const ok=await showConfirm({title:'删除这笔交易？',body:`${t.date} · ${t.category} · ${amt(t.amountCents)}${t.note?` · ${t.note}`:''}。删除后关联账户余额会自动回滚。`,confirmText:'删除'});
-    if(!ok)return;
-    applyTx(t,-1);
-    if(ui.txEditing&&String(ui.txEditing)===String(b.dataset.txDel)){ui.txNotice='已删除正在编辑的交易，编辑已取消。';ui.txEditing=null;ui.txDraft=null;}
-    state.transactions=state.transactions.filter(x=>String(x.id)!==String(b.dataset.txDel));
-    persist();
-    showToast('已删除');
-  }));
+}
+async function deleteTxById(idv){
+  const t=state.transactions.find(x=>String(x.id)===String(idv));
+  if(!t)return;
+  const ok=await showConfirm({title:'删除这笔交易？',body:`${t.date} · ${t.category} · ${amt(t.amountCents)}${t.note?` · ${t.note}`:''}。删除后关联账户余额会自动回滚。`,confirmText:'删除'});
+  if(!ok)return;
+  applyTx(t,-1);
+  if(ui.txEditing&&String(ui.txEditing)===String(idv)){ui.txEditing=null;ui.txDraft=null;}
+  state.transactions=state.transactions.filter(x=>String(x.id)!==String(idv));
+  persist();
+  showToast('已删除');
+  setTab('tx');
 }
 function txFormHTML(){
   const ed=ui.txEditing?state.transactions.find(x=>String(x.id)===String(ui.txEditing)):null;
@@ -728,7 +712,7 @@ function txFormHTML(){
         <input name="amount" type="number" inputmode="decimal" min="0" step="0.01" value="${amount}" placeholder="0.00" aria-label="金额（元）">
       </div>
       <div id="txCatWrap" class="${type==='transfer'?'hidden':''}">
-        <div class="chips" id="txCatChips" role="group" aria-label="流水分类">${cats.map(c=>`<button type="button" data-cat="${c}" aria-pressed="${c===cat}" aria-label="分类 ${c}"><span class="chip-dot" style="${badgeStyle(c)}"></span>${c}</button>`).join('')}</div>
+        <div class="chips" id="txCatChips" role="group" aria-label="流水分类">${cats.map(c=>`<button type="button" data-cat="${c}" aria-pressed="${c===cat}" aria-label="分类 ${c}">${c}</button>`).join('')}</div>
         <input type="hidden" name="category" value="${cat}">
       </div>
       <div class="field"><label>日期<input name="date" type="date" value="${date}"></label></div>
@@ -748,6 +732,7 @@ function txFormHTML(){
       <div class="field"><label>备注<input name="note" value="${esc(note)}" placeholder="${type==='transfer'?'如：工资卡转到微信零钱':'如：午饭'}" maxlength="80"></label></div>
       <p class="err hidden" id="txErr"></p>
       <button type="submit" class="btn-accent full" aria-label="保存流水">${ed?'保存修改':type==='transfer'?'记一笔转账':'记一笔'}</button>
+      ${ed?`<button type="button" class="btn-delete-row" id="txDeleteBtn" aria-label="删除这笔交易">删除这笔交易</button>`:''}
     </div>
   </form>`;
 }
@@ -816,6 +801,8 @@ function bindTxForm(){
   if(f.elements.account)f.elements.account.addEventListener('change',()=>{syncDraft();showPreview();});
   if(f.elements.toAccount)f.elements.toAccount.addEventListener('change',()=>{syncDraft();showPreview();});
   if(f.elements.accountSingle)f.elements.accountSingle.addEventListener('change',()=>{syncDraft();showPreview();});
+  const delBtn=$('#txDeleteBtn');
+  if(delBtn)delBtn.addEventListener('click',()=>deleteTxById(ui.txEditing));
   const cancel=$('#txCancelEdit');
   if(cancel)cancel.addEventListener('click',()=>{ui.txEditing=null;ui.txDraft=null;ui.txNotice='';renderAdd();});
   f.addEventListener('submit',e=>{
@@ -873,9 +860,9 @@ function renderTx(){
         <button id="monthNext" ${nextDisabled?'disabled':''} aria-label="下一个月">下月 ›</button>
       </div>
       <div class="month-stats">
-        <div><p class="font-ledger v inc">${amt(view.income)}</p><p class="l">收入</p></div>
-        <div><p class="font-ledger v">${amt(view.expense)}</p><p class="l">支出</p></div>
-        <div><p class="font-ledger v ${view.balance<0?'neg':''}">${amt(view.balance)}</p><p class="l">结余</p></div>
+        <div><p class="font-ledger v inc">${amtHTML(view.income)}</p><p class="l">收入</p></div>
+        <div><p class="font-ledger v">${amtHTML(view.expense)}</p><p class="l">支出</p></div>
+        <div><p class="font-ledger v ${view.balance<0?'neg':''}">${amtHTML(view.balance)}</p><p class="l">结余</p></div>
       </div>
       <div class="diff-line">
         ${diffLineHTML(view.expense,prev.expense,'支出',true)}
@@ -912,7 +899,7 @@ function renderAdd(){
   <div class="stack">
     ${txNotice?`<p class="accent-text" style="font-size:13px;padding:0 4px">${esc(txNotice)}</p>`:''}
     ${txFormHTML()}
-    <p class="note-text">上面的一句话记账和截图识别是最快的记法；这里是手动记账，金额、分类、账户都自己选。</p>
+    <p class="note-text">一句话和截图识别在上方；这里手动记。</p>
   </div>`;
   bindTxForm();
 }
@@ -942,9 +929,9 @@ function renderMine(){
     </section>
     <section class="card card-sm">
       <h3>数据管理</h3>
-      <p class="muted-text">数据只保存在这台手机的浏览器里，不上传任何服务器。导出备份后请自行保存好文件，换手机时导入即可。</p>
+      <p class="muted-text">数据只存在这台手机里。换手机时导出备份再导入。</p>
       <div class="stack-sm" style="margin-top:12px">
-        <button type="button" class="btn-accent full" id="mineExportBtn" aria-label="导出 JSON 备份">导出 JSON 备份</button>
+        <button type="button" class="btn-tinted full" id="mineExportBtn" aria-label="导出 JSON 备份">导出 JSON 备份</button>
         <button type="button" class="btn-ghost full" id="mineImportBtn" aria-label="导入 JSON 备份">导入 JSON 备份</button>
         <button type="button" class="btn-ghost full" id="mineCsvBtn" aria-label="导出流水 CSV">导出 ${ymLabel(ui.flowMonth)}流水 CSV</button>
       </div>
@@ -973,7 +960,7 @@ function renderRisk(){
       <p class="eyebrow">风控健康度</p>
       <p class="font-ledger score">${risk.score}<small> 分</small></p>
       <p class="level">${risk.level}</p>
-      <p class="hint">由负债率、应急金、集中度、预警与账号安全综合计算，仅供自己参考</p>
+      <p class="hint">综合负债率、应急金、集中度与账号安全</p>
     </section>
     <section class="indicators">
       ${indicators.map(ind=>`<div class="indicator"><p class="l">${ind.label}</p><p class="font-ledger v ${ind.bad?'bad':''}">${ind.value}</p><p class="h">${ind.hint}</p></div>`).join('')}
@@ -1010,7 +997,7 @@ function renderRisk(){
     </section>
     <section>
       <h3 style="padding:0 4px">账号安全清单</h3>
-      <p class="dim" style="font-size:12px;padding:0 4px;margin-top:2px">把支付宝、银行 App、邮箱等重要账号逐个登记，定期检查双重验证与异常登录。</p>
+      <p class="dim" style="font-size:12px;padding:0 4px;margin-top:2px">登记重要账号，定期检查双重验证。</p>
       <form class="sec-form" id="secForm">
         <input name="name" placeholder="账号名称，如：支付宝" aria-label="账号名称" maxlength="60">
         <select name="category" aria-label="账号分类">${SEC_CATS.map(c=>`<option>${c}</option>`).join('')}</select>
@@ -1062,7 +1049,7 @@ function renderRisk(){
   const aiBox=$('#setAiAssist');
   if(aiBox){aiBox.checked=state.settings.aiAssist!==false;aiBox.addEventListener('change',()=>{state.settings.aiAssist=aiBox.checked;persist();});}
   const dsStatus=$('#dsKeyStatus');
-  if(dsStatus)dsStatus.textContent=dsKeyConfigured()?'DeepSeek Key 状态：已填写（只存这台手机，不会随备份导出，也不会进代码仓库）。发给 DeepSeek 的只有这句话本身。':'DeepSeek Key 状态：未填写。填上 Key 后，本地规则没把握的句子会发给 DeepSeek 辅助识别。';
+  if(dsStatus)dsStatus.textContent=dsKeyConfigured()?'Key 已填写，只存本机，不随备份导出。':'未填写 Key。填上后，本地没把握的句子会用 AI 辅助识别。';
   const dsClear=$('#dsClearKey');
   if(dsClear)dsClear.addEventListener('click',()=>{try{localStorage.removeItem(DS_KEY_STORAGE);}catch(e){} ui.aiDraftKey='';persist();});
   if(ui.riskMsg)$('#riskMsg').classList.remove('hidden');
@@ -1306,7 +1293,7 @@ async function processOcrFile(file){
   const setBusy=b=>{if(btn)btn.disabled=b;if(parseBtn)parseBtn.disabled=b;};
   setBusy(true);
     try{
-      result.textContent='正在识别截图…';
+      result.textContent='正在识别截图…';result.classList.remove('err');
       const worker=await getOcrWorker(()=>{
         if(!ocrWarmed)result.textContent='首次加载离线识别引擎，稍等一下…';
       });
@@ -1339,7 +1326,7 @@ async function processOcrFile(file){
       }
       if(!parsed)parsed=parseOcrText(texts.join('\n'),state.assets);
       try{await worker.setParameters({tessedit_pageseg_mode:'3'});}catch(e){}
-      if(parsed.error){result.textContent=parsed.error;return;}
+      if(parsed.error){result.textContent=parsed.error;result.classList.add('err');return;}
       if(parsed.type==='transfer'&&(!parsed.accountId||!parsed.toAccountId||parsed.accountId===parsed.toAccountId)){
         fillTxForm(parsed);
         result.textContent='截图里转账信息不全，已填到下面表单里，补齐后点保存。';
@@ -1348,9 +1335,9 @@ async function processOcrFile(file){
       const saved=saveParsedTx(parsed);
       if(saved==='dup')result.textContent='刚才已记过一笔相同的，未重复记。';
       else if(saved)result.textContent=quickReceiptText(saved);
-      else result.textContent='没识别出来，请换一张更清楚的截图再试。';
+      else{result.textContent='没识别出来，请换一张更清楚的截图再试。';result.classList.add('err');}
     }catch(e){
-      result.textContent='识别失败，首次使用需联网下载识别引擎，之后离线可用；请检查网络后重试。';
+      result.textContent='识别失败，首次使用需联网下载识别引擎，之后离线可用；请检查网络后重试。';result.classList.add('err');
     }finally{setBusy(false);ocrBusy=false;}
 }
 function bindOcr(){
@@ -1398,7 +1385,9 @@ function stripAccountNames(text,assets){
   // Remove account/institution names (longest first) so a verb substring
   // inside a name — e.g. '支付' in '支付宝' — is not mistaken for a verb.
   let t=String(text||'').replace(/[　\s]+/g,'');
-  const names=(assets||[]).flatMap(a=>[a.name,a.institution]).filter(Boolean)
+  // Include aliases （支付宝 for 支付宝基金）: the sentence usually uses
+  // the short form, and its verb substring must not count either.
+  const names=(assets||[]).flatMap(a=>[a.name,a.institution,...accountAliases(a).map(x=>x.text)]).filter(Boolean)
     .map(n=>String(n).replace(/[　\s()（）]+/g,'')).filter(Boolean)
     .sort((x,y)=>y.length-x.length);
   for(const n of names)t=t.split(n).join('');
@@ -1456,7 +1445,7 @@ function bindQuickParse(){
   const input=$('#quickInput');if(!input)return;
   const run=async()=>{
     const result=$('#quickResult'),text=input.value.trim();
-    if(!text){result.textContent='先写一句话，例如：花呗买烟17元';return;}
+    if(!text){result.textContent='先写一句话，例如：花呗买烟17元';result.classList.add('err');return;}
     // 收款/收钱/收入/收了/进账/回款/收+数字 are income verbs that the
     // shared parser does not list; normalise them to 收到 before parsing.
     // Skipped when the sentence has an expense verb (付款/支付/买/花了…),
@@ -1476,19 +1465,21 @@ function bindQuickParse(){
     let parsed=ruleOk?ruleParsed:null,usedAI=false;
     const uncertain=!ruleOk||!sentenceHasDirectionSignal(text,state.assets);
     if(uncertain&&aiAssistOn()){
-      result.textContent='AI 识别中…';
+      result.textContent='AI 识别中…';result.classList.remove('err');
+      const parseBtn=$('#quickParse');if(parseBtn)parseBtn.disabled=true;
       const aiParsed=await aiParseSentence(text);
+      if(parseBtn)parseBtn.disabled=false;
       if(aiParsed){parsed=aiParsed;usedAI=true;}
     }
-    if(!parsed){result.textContent=ruleParsed&&ruleParsed.error?ruleParsed.error:'没识别出来，请换个说法再试一次。';return;}
+    if(!parsed){result.textContent=ruleParsed&&ruleParsed.error?ruleParsed.error:'没识别出来，请换个说法再试一次。';result.classList.add('err');return;}
     if(parsed.type==='transfer'&&(!parsed.accountId||!parsed.toAccountId||parsed.accountId===parsed.toAccountId)){
       fillTxForm(parsed);
-      result.textContent='转账信息不全，已填到下面表单里，补齐后点保存。'+(usedAI?'（AI 辅助识别）':'');
+      result.textContent='转账信息不全，已填到下面表单里，补齐后点保存。'+(usedAI?'（AI 辅助识别）':'');result.classList.remove('err');
       return;
     }
     const saved=saveParsedTx(parsed);
-    if(saved==='dup'){result.textContent='刚才已记过一笔相同的，未重复记。';return;}
-    if(saved){input.value='';result.textContent=quickReceiptText(saved)+(usedAI?'（AI 辅助识别）':'');}
+    if(saved==='dup'){result.textContent='刚才已记过一笔相同的，未重复记。';result.classList.remove('err');return;}
+    if(saved){input.value='';result.textContent=quickReceiptText(saved)+(usedAI?'（AI 辅助识别）':'');result.classList.remove('err');}
   };
   $('#quickParse').addEventListener('click',run);
   input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();run();}});
@@ -1540,7 +1531,6 @@ window.addEventListener('pageshow',()=>setVeil(false));
 window.addEventListener('blur',()=>setVeil(true));
 window.addEventListener('focus',()=>setVeil(false));
 if(document.hidden)setVeil(true);
-$('#backupButton').addEventListener('click',()=>$('#backupDialog').showModal());
 function exportBackup(){
   const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),a=document.createElement('a');
   a.href=URL.createObjectURL(blob);a.download='finance-pwa-backup.json';a.click();URL.revokeObjectURL(a.href);
