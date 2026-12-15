@@ -806,3 +806,20 @@ dialog{box-shadow:0 16px 48px rgba(23,25,28,0.22),inset 0 1px 0 rgba(255,255,255
   .chip-ic{color:var(--cat-d)}
   .rank-ic{color:var(--cat-d)}
 }
+
+/* v36: tap targets >=44px (visual size kept), reminder/refund/dup bits */
+.eye-btn{min-width:44px;min-height:44px;margin:-10px -8px -10px 0}
+.seg button{min-height:44px}
+.chips button{min-height:44px}
+.pills button{min-height:44px}
+.pill-btn{min-height:44px}
+.dismiss-btn{border:0;background:none;color:var(--dim);font-size:18px;line-height:1;min-width:44px;min-height:44px;margin:-12px -14px -12px 0;cursor:pointer}
+.row-chev{color:var(--dim);opacity:.45;font-size:16px;flex-shrink:0;margin-left:-4px}
+.reminder-row{display:flex;align-items:center;gap:12px;padding:10px 4px}
+.reminder-row+.reminder-row{border-top:0.5px solid var(--border)}
+.reminder-row .main{flex:1;min-width:0}
+.reminder-row .title{font-size:14.5px;font-weight:500}
+.reminder-row .sub{font-size:12px;color:var(--dim);margin-top:2px}
+.list-card .reminder-row{padding:11px 16px}
+.btn-tinted.sm{padding:8px 14px;font-size:13px;min-height:44px;flex-shrink:0}
+.dup-btn{border:0;background:none;color:var(--accent);font-size:13px;font-weight:600;padding:6px 2px;cursor:pointer;min-height:32px}
