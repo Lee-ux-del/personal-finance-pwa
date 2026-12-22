@@ -41,7 +41,7 @@ function catVars(cat,type){
   const v=catVisual(cat,type);
   return `--cat:var(--text);--cat-d:var(--text)`;
 }
-const emptyState=()=>({assets:[],transactions:[],settings:{monthlyBudgetCents:0,emergencyMonths:6,netMode:'with',selectedMonth:'',hideAmounts:false,lastExportAt:'',backupReminderDismissedAt:'',budgetCardDismissed:false,lastAccountId:'',lastCategory:''},budgets:[],alerts:[],security:[],recurring:[]});
+const emptyState=()=>({assets:[],transactions:[],settings:{monthlyBudgetCents:0,emergencyMonths:6,netMode:'with',selectedMonth:'',hideAmounts:false,lastExportAt:'',backupReminderDismissedAt:'',budgetCardDismissed:false,guideDismissed:false,lastAccountId:'',lastCategory:''},budgets:[],alerts:[],security:[],recurring:[]});
 function validDateStr(d){if(!/^\d{4}-\d{2}-\d{2}$/.test(String(d||'')))return false;const[y,m,dd]=d.split('-').map(Number);const dt=new Date(y,m-1,dd);return dt.getFullYear()===y&&dt.getMonth()===m-1&&dt.getDate()===dd;}
 function isRefundTx(t){return t&&t.type==='income'&&!!t.refund;}
 function todayStr(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
@@ -91,14 +91,14 @@ function normalizeState(v,report){
   });
   {let maxSeq=0;for(const t of s.transactions)if(t.seq!=null)maxSeq=Math.max(maxSeq,t.seq);for(const t of s.transactions)if(t.seq==null)t.seq=++maxSeq;}
   s.budgets=(Array.isArray(v.budgets)?v.budgets:[]).filter(b=>b&&b.category&&Number(b.amountCents)>0).map(b=>({id:b.id==null||b.id===''?newId():b.id,category:b.category,amountCents:Math.round(Number(b.amountCents))}));
-  s.recurring=(Array.isArray(v.recurring)?v.recurring:[]).filter(r=>r&&String(r.name||'').trim()).map(r=>({id:r.id==null||r.id===''?newId():r.id,name:String(r.name).trim().slice(0,40),day:Math.max(1,Math.min(31,parseInt(r.day,10)||1)),amountCents:isFinite(Number(r.amountCents))?Math.max(0,Math.round(Number(r.amountCents))):0,lastDoneMonth:/^\d{4}-\d{2}$/.test(r.lastDoneMonth||'')?r.lastDoneMonth:''}));
+  s.recurring=(Array.isArray(v.recurring)?v.recurring:[]).filter(r=>r&&String(r.name||'').trim()).map(r=>({id:r.id==null||r.id===''?newId():r.id,name:String(r.name).trim().slice(0,40),day:Math.max(1,Math.min(31,parseInt(r.day,10)||1)),amountCents:isFinite(Number(r.amountCents))?Math.max(0,Math.round(Number(r.amountCents))):0,category:EXP_CATS.includes(r.category)?r.category:'',lastDoneMonth:/^\d{4}-\d{2}$/.test(r.lastDoneMonth||'')?r.lastDoneMonth:''}));
   s.alerts=(Array.isArray(v.alerts)?v.alerts:[]).map(a=>{
     if('done' in a&&!('status' in a))return {id:a.id==null||a.id===''?newId():a.id,title:a.title||'',level:'medium',detail:'',status:a.done?'resolved':'open',createdAt:todayStr(),updatedAt:Number(a.updatedAt)||0};
     return {id:a.id==null||a.id===''?newId():a.id,title:a.title||'',level:a.level||'medium',detail:a.detail||'',status:a.status||'open',createdAt:a.createdAt||todayStr(),updatedAt:Number(a.updatedAt)||0};
   });
   s.security=(Array.isArray(v.security)?v.security:[]).map(x=>{
-    if('title' in x&&!('name' in x))return {id:x.id==null||x.id===''?newId():x.id,name:x.title||'',category:'其他',status:x.done?'safe':'warning',twoFactor:false,lastChecked:'',note:'',updatedAt:Number(x.updatedAt)||0};
-    return {id:x.id==null||x.id===''?newId():x.id,name:x.name||'',category:x.category||'其他',status:x.status||'safe',twoFactor:!!x.twoFactor,lastChecked:x.lastChecked||'',note:x.note||'',updatedAt:Number(x.updatedAt)||0};
+    if('title' in x&&!('name' in x))return {id:x.id==null||x.id===''?newId():x.id,name:x.title||'',category:'其他',status:x.done?'safe':'warning',twoFactor:false,lastChecked:'',lastCheckedAt:'',note:'',updatedAt:Number(x.updatedAt)||0};
+    return {id:x.id==null||x.id===''?newId():x.id,name:x.name||'',category:x.category||'其他',status:x.status||'safe',twoFactor:!!x.twoFactor,lastChecked:x.lastChecked||String(x.lastCheckedAt||'').slice(0,10),lastCheckedAt:x.lastCheckedAt||(x.lastChecked?String(x.lastChecked).slice(0,10):''),note:x.note||'',updatedAt:Number(x.updatedAt)||0};
   });
   return s;
 }
@@ -235,14 +235,39 @@ function computeRisk(t){
   const dangerSecs=state.security.filter(s=>s.status==='danger').length;
   const warnSecs=state.security.filter(s=>s.status==='warning').length;
   const no2fa=state.security.filter(s=>!s.twoFactor).length;
-  let score=100;
-  if(debtRatio>50)score-=25;else if(debtRatio>30)score-=15;else if(debtRatio>10)score-=5;
-  if(Number(state.settings.emergencyMonths)>0&&emergencyMonths<1)score-=20;else if(emergencyMonths<3)score-=10;
-  if(maxShare>0.8)score-=15;else if(maxShare>0.6)score-=8;
-  score-=openAlerts*5+dangerSecs*10+warnSecs*4+no2fa*2;
+  // Deduction formula (unchanged): base 100, each component deducts.
+  // 负债率 max -25, 应急金 max -20, 集中度 max -15,
+  // 账号安全/预警: openAlerts*5 + danger*10 + warning*4 + no2FA*2 (uncapped),
+  // final score floored at 5. 储蓄率 is displayed only, not scored.
+  const debtDeduct=debtRatio>50?25:debtRatio>30?15:debtRatio>10?5:0;
+  const emergencyDeduct=(Number(state.settings.emergencyMonths)>0&&emergencyMonths<1)?20:emergencyMonths<3?10:0;
+  const concentrationDeduct=maxShare>0.8?15:maxShare>0.6?8:0;
+  const securityDeduct=openAlerts*5+dangerSecs*10+warnSecs*4+no2fa*2;
+  let score=100-debtDeduct-emergencyDeduct-concentrationDeduct-securityDeduct;
   score=Math.max(5,Math.min(100,score));
   const level=score>=80?'稳健':score>=60?'需留意':score>=40?'偏高风险':'高风险';
-  return {debtRatio,emergencyMonths,maxShare:Math.round(maxShare*100),openAlerts,dangerSecs,warnSecs,no2fa,score,level};
+  return {debtRatio,emergencyMonths,maxShare:Math.round(maxShare*100),openAlerts,dangerSecs,warnSecs,no2fa,score,level,
+    breakdown:{debtDeduct,emergencyDeduct,concentrationDeduct,securityDeduct}};
+}
+function isColdStart(){return state.assets.length===0&&state.transactions.length===0;}
+// Emergency coverage needs a valid expense base (近3个月平均月支出 > 0).
+// Without it there is no target, so never claim 已达标.
+function emergencyState(t){
+  const base=t.avgMonthlyExpense>0?t.avgMonthlyExpense:0;
+  if(!base||!(t.emergencyTarget>0))return {valid:false,coverageMonths:null,reached:false};
+  return {valid:true,coverageMonths:Math.round((t.liquid/base)*10)/10,reached:t.liquid>=t.emergencyTarget};
+}
+function recurringCategory(r){
+  if(r&&EXP_CATS.includes(r.category))return r.category;
+  const n=(r&&r.name)||'';
+  if(/房租|租金|物业|水电/.test(n))return '房租';
+  if(/话费|宽带|网费|流量|通讯/.test(n))return '通讯';
+  if(/会员|视频|音乐|游戏|娱乐/.test(n))return '娱乐';
+  if(/保险|医疗|药/.test(n))return '医疗';
+  if(/课程|学习|书/.test(n))return '学习';
+  if(/交通|停车|加油|地铁|公交/.test(n))return '交通';
+  if(/餐|饭|外卖/.test(n))return '餐饮';
+  return '其他支出';
 }
 function computeAutoAlerts(t){
   const out=[];
@@ -312,7 +337,7 @@ function renderHero(){
   const heroEl=$('#hero');
   // Brief: the full net-worth hero lives on 首页. 交易/统计/我的 get a
   // one-line strip; 记一笔 hides it so the entry form owns the screen.
-  if(ui.tab==='add'){heroEl.style.display='none';return;}
+  if(ui.tab==='add'||ui.tab==='tx'){heroEl.style.display='none';return;}
   heroEl.style.display='';
   if(ui.tab!=='home'){
     const withModeSlim=state.settings.netMode==='with';
@@ -333,7 +358,7 @@ function renderHero(){
   const illiqPct=t.totalAssets>0?100-availPct:0;
   $('#hero').innerHTML=`
     <div class="hero-top">
-      <div class="hero-eyebrow-row"><p class="hero-eyebrow">${withMode?'净资产':'可用净资产'}</p><button class="eye-btn" id="eyeToggle" aria-label="${state.settings.hideAmounts?'显示金额':'隐藏金额'}" aria-pressed="${state.settings.hideAmounts}">${eyeIcon(state.settings.hideAmounts)}</button></div>
+      <div class="hero-eyebrow-row"><p class="hero-eyebrow">${withMode?'净资产':'可用净资产'}</p><button type="button" class="help-btn" id="netModeHelp" aria-label="含不动与不含不动的区别">?</button><button class="eye-btn" id="eyeToggle" aria-label="${state.settings.hideAmounts?'显示金额':'隐藏金额'}" aria-pressed="${state.settings.hideAmounts}">${eyeIcon(state.settings.hideAmounts)}</button></div>
       <div class="seg" role="group" aria-label="净资产口径切换">
         <button data-nw="with" aria-pressed="${withMode}" aria-label="净资产口径：含不动资产">含不动</button>
         <button data-nw="without" aria-pressed="${!withMode}" aria-label="净资产口径：不含不动资产">不含不动</button>
@@ -348,7 +373,7 @@ function renderHero(){
         <div class="split-row"><span class="lbl">总资产</span><span class="font-ledger val">${amtHTML(t.totalAssets)}</span></div>
         <div class="split-bar" role="img" aria-label="总资产构成：可用资产占 ${availPct}%，不动资产占 ${illiqPct}%"><i style="width:${availPct}%;background:var(--accent)"></i><i style="width:${illiqPct}%;background:var(--accent2)"></i></div>
         <div class="split-cols">
-          <div><p class="lbl"><span class="dot" style="background:var(--accent)"></span>可用资产</p><p class="font-ledger val">${amtHTML(t.available)} <span class="pct">${availPct}%</span></p></div>
+          <div><p class="lbl"><span class="dot" style="background:var(--accent)"></span>可用资产 <button type="button" class="help-btn sm" data-liquidity-help aria-label="可用资产与不动资产怎么分">?</button></p><p class="font-ledger val">${amtHTML(t.available)} <span class="pct">${availPct}%</span></p></div>
           <div><p class="lbl"><span class="dot" style="background:var(--accent2)"></span>不动资产</p><p class="font-ledger val">${amtHTML(t.illiquid)} <span class="pct">${illiqPct}%</span></p></div>
         </div>
       </div>
@@ -359,13 +384,15 @@ function renderHero(){
       </div>
     </div>
     <button class="risk-btn" id="heroRiskBtn" aria-label="查看风控详情">
-      <span class="lbl">风控健康度 · ${risk.level}</span>
-      <span class="font-ledger val">${risk.score} 分 ${risk.openAlerts>0?`· ${risk.openAlerts} 条预警待处理`:''} <span class="dim">›</span></span>
+      ${isColdStart()?`<span class="lbl">风控健康度 · 暂无评分</span><span class="font-ledger val" style="font-size:14px">待录入数据 <span class="dim">›</span></span>`
+      :`<span class="lbl">风控健康度 · ${risk.level}</span><span class="font-ledger val">${risk.score} 分 ${risk.openAlerts>0?`· ${risk.openAlerts} 条预警待处理`:''} <span class="dim">›</span></span>`}
     </button>`;
   $$('#hero [data-nw]').forEach(b=>b.addEventListener('click',()=>{state.settings.netMode=b.dataset.nw;persist();}));
   const eye=$('#eyeToggle');
   if(eye)eye.addEventListener('click',()=>{state.settings.hideAmounts=!state.settings.hideAmounts;persist();});
-  $('#heroRiskBtn').addEventListener('click',()=>setTab('mine'));
+  $('#heroRiskBtn').addEventListener('click',()=>{if(isColdStart()){setTab('mine');}else openRiskBreakdown();});
+  const nmh=$('#netModeHelp');if(nmh)nmh.addEventListener('click',()=>openExplain('netMode'));
+  $$('#hero [data-liquidity-help]').forEach(b=>b.addEventListener('click',()=>openExplain('liquidity')));
 }
 function budgetBarHTML(pct){
   const bg=pct>=90?'var(--danger)':pct>=70?'var(--warn)':'var(--accent)';
@@ -393,7 +420,7 @@ function reminderCardsHTML(){
   let html='';
   if(due.length){
     html+=`<section class="card span7 reminder-card"><div class="row-between"><h2>周期账单提醒</h2><span class="dim">只提醒，不自动记账</span></div>`+
-    due.map(r=>`<div class="reminder-row"><div class="main"><p class="title">${esc(r.name)}${r.amountCents>0?` · ${amt(r.amountCents)}`:''}</p><p class="sub">${r.overdue?`本月 ${r.dueDay} 日已到期，还没标记处理`:r.daysLeft===0?`今天（${r.dueDay} 日）到期`:`${r.dueDay} 日到期，还有 ${r.daysLeft} 天`}</p></div><button type="button" class="btn-tinted sm" data-recurring-done="${r.id}">已处理</button></div>`).join('')+`</section>`;
+    due.map(r=>`<div class="reminder-row"><div class="main"><p class="title">${esc(r.name)}${r.amountCents>0?` · ${amt(r.amountCents)}`:''}</p><p class="sub">${r.overdue?`本月 ${r.dueDay} 日已到期，还没标记处理`:r.daysLeft===0?`今天（${r.dueDay} 日）到期`:`${r.dueDay} 日到期，还有 ${r.daysLeft} 天`}</p></div><button type="button" class="btn-tinted sm" data-recurring-pay="${r.id}">已支付，记一笔</button><button type="button" class="btn-ghost sm" data-recurring-done="${r.id}">已处理</button></div>`).join('')+`</section>`;
   }
   if(backupReminderDue()){
     html+=`<section class="card span7 reminder-card"><div class="row-between"><h2>该备份了</h2><button type="button" class="dismiss-btn" id="backupRemindDismiss" aria-label="30 天内不再提醒备份">×</button></div><p class="muted-text">${state.settings.lastExportAt?`上次导出备份是 ${esc(String(state.settings.lastExportAt).slice(0,10))}，`:'还没导出过备份，'}数据只存在这台手机里，换机或清缓存会丢。</p><button type="button" class="btn-tinted full" id="backupRemindGo" style="margin-top:10px">去导出备份</button></section>`;
@@ -401,6 +428,15 @@ function reminderCardsHTML(){
   return html;
 }
 function bindReminderCards(root){
+  $$('[data-recurring-pay]',root).forEach(b=>b.addEventListener('click',()=>{
+    const r=(state.recurring||[]).find(x=>String(x.id)===String(b.dataset.recurringPay));
+    if(!r)return;
+    ui.pendingRecurringId=r.id;ui.txEditing=null;ui.txType='expense';
+    ui.txCategory=recurringCategory(r);
+    ui.txDraft={type:'expense',amount:r.amountCents>0?(r.amountCents/100).toFixed(2):'',date:todayStr(),note:r.name,category:recurringCategory(r),refund:false,assetId:(state.settings.lastAccountId&&account(state.settings.lastAccountId))?state.settings.lastAccountId:'',toAccountId:''};
+    ui.txNotice=`已按周期账单「${r.name}」预填，确认金额和账户后保存，保存后本月自动标记已处理。`;
+    setTab('add');
+  }));
   $$('[data-recurring-done]',root).forEach(b=>b.addEventListener('click',()=>{
     const r=(state.recurring||[]).find(x=>String(x.id)===String(b.dataset.recurringDone));
     if(r){r.lastDoneMonth=monthNow();persist();showToast('已标记本月处理');}
@@ -415,12 +451,22 @@ function renderHome(){
   const budgetPct=budget>0?Math.min(100,Math.round((t.monthExpense/budget)*100)):0;
   const trendMax=Math.max(1,...trend.map(p=>p.netWorthCents)),trendMin=Math.min(0,...trend.map(p=>p.netWorthCents));
   const recent=[...state.transactions].sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(Number(b.seq)||0)-(Number(a.seq)||0)).slice(0,5);
+  const guideSteps=[
+    {key:'account',label:'添加账户',done:state.assets.length>0},
+    {key:'budget',label:'设置预算',done:budget>0},
+    {key:'tx',label:'记第一笔',done:state.transactions.length>0}];
+  const guideDone=guideSteps.every(x=>x.done);
+  const showGuide=!state.settings.guideDismissed&&!guideDone;
   $('#page-home').innerHTML=`
   <div class="grid">
+    ${showGuide?`<section class="card span7 guide-card" id="guideCard">
+      <div class="row-between"><h2>三步开始</h2><button type="button" class="dismiss-btn" id="guideDismiss" aria-label="关闭新手引导">×</button></div>
+      <div class="guide-steps">${guideSteps.map((st,i)=>`<button type="button" class="guide-step ${st.done?'done':''}" data-guide-step="${st.key}" aria-label="${st.label}${st.done?'，已完成':''}"><span class="guide-check">${st.done?'✓':i+1}</span><span>${st.label}</span></button>`).join('')}</div>
+    </section>`:''}
     ${reminderCardsHTML()}
-    ${budget>0||!state.settings.budgetCardDismissed?`<section class="card span7">
-      <div class="row-between"><h2>本月预算</h2><span class="dim">${budget>0?`已用 ${budgetPct}%`:'未设置'}</span>${budget>0?'':`<button type="button" class="dismiss-btn" id="budgetCardDismiss" aria-label="关闭预算引导">×</button>`}</div>
-      ${budget>0?`${budgetBarHTML(budgetPct)}<p class="muted-text">已花 ${amt(t.monthExpense)} / 预算 ${amt(budget)}，还剩 ${amt(Math.max(0,budget-t.monthExpense))}</p>`:`<p class="muted-text">去「我的」页底部设置月度预算，超支会更直观。</p>`}
+    ${budget>0||!state.settings.budgetCardDismissed?`<section class="card span7 tappable-card" id="homeBudgetCard" role="button" tabindex="0" aria-label="${budget>0?'修改月度总预算':'设置月度总预算'}">
+      <div class="row-between"><h2>本月预算</h2><span class="dim">${budget>0?`已用 ${budgetPct}%`:'未设置 · 点这里设置'}</span>${budget>0?'':`<button type="button" class="dismiss-btn" id="budgetCardDismiss" aria-label="关闭预算引导">×</button>`}</div>
+      ${budget>0?`${budgetBarHTML(budgetPct)}<p class="muted-text">已花 ${amt(t.monthExpense)} / 预算 ${amt(budget)}，还剩 ${amt(Math.max(0,budget-t.monthExpense))}。点卡片可修改。</p>`:`<p class="muted-text">点这张卡设置月度总预算，超支会更直观。</p>`}
     </section>`:''}
     <section class="card span7">
       <div class="row-between"><h2>净资产趋势</h2><span class="dim">含不动 · 估算</span></div>
@@ -435,7 +481,14 @@ function renderHome(){
     </section>
   </div>`;
   $('#gotoTx').addEventListener('click',()=>setTab('tx'));
-  const bcd=$('#budgetCardDismiss');if(bcd)bcd.addEventListener('click',()=>{state.settings.budgetCardDismissed=true;persist();});
+  const bcd=$('#budgetCardDismiss');if(bcd)bcd.addEventListener('click',e=>{e.stopPropagation();state.settings.budgetCardDismissed=true;persist();});
+  const hbc=$('#homeBudgetCard');if(hbc){hbc.addEventListener('click',()=>openBudgetModal());hbc.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openBudgetModal();}});}
+  const gd=$('#guideDismiss');if(gd)gd.addEventListener('click',()=>{state.settings.guideDismissed=true;persist();});
+  $$('#page-home [data-guide-step]').forEach(b=>b.addEventListener('click',()=>{
+    if(b.dataset.guideStep==='account'){setTab('mine');ui.showAssetForm=true;ui.assetEditing=null;renderAssets();const f=$('#assetForm');if(f)f.scrollIntoView({behavior:'smooth',block:'start'});}
+    else if(b.dataset.guideStep==='budget')openBudgetModal();
+    else setTab('add');
+  }));
   bindReminderCards($('#page-home'));
   bindTxRowActions($('#page-home'));
 }
@@ -513,8 +566,8 @@ function renderStats(){
       </div>
     </section>
     <section class="card card-sm" id="catBudgetCard">
-      <div class="row-between"><h3>${ymLabel(viewMonth)}分类消费排行</h3><span class="dim">${budget>0?`总预算已用 ${budgetPct}%`:'未设置总预算'}</span></div>
-      ${budget>0?`${budgetBarHTML(budgetPct)}<p class="muted-text">本月已花 ${amt(t.monthExpense)} / 预算 ${amt(budget)}，还剩 ${amt(Math.max(0,budget-t.monthExpense))}</p>`:`<p class="muted-text">去「我的」页底部设置月度总预算。</p>`}
+      <div class="row-between"><h3>${ymLabel(viewMonth)}分类消费排行</h3>${budget>0?`<span class="dim">总预算已用 ${budgetPct}%</span>`:`<button type="button" class="text-btn" id="statsBudgetSet">未设置总预算 · 点这里设置</button>`}</div>
+      ${budget>0?`${budgetBarHTML(budgetPct)}<p class="muted-text">本月已花 ${amt(t.monthExpense)} / 预算 ${amt(budget)}，还剩 ${amt(Math.max(0,budget-t.monthExpense))}。<button type="button" class="text-btn" id="statsBudgetSet">修改总预算</button></p>`:`<p class="muted-text">还没设月度总预算，点上方「未设置总预算」即可设置。</p>`}
       ${expEntries.length===0?'<p class="muted-text">这个月还没有支出记录。</p>':expEntries.map(([c,v])=>{const b=budgetByCat.get(c);const over=b?v>b.amountCents:false;return `<div class="expbar-row"><div class="top"><span class="cat-name" style="${catVars(c,'expense')}"><span class="rank-ic">${catIconSVG(c,'expense')}</span>${esc(c)}${b?` <span class="dim">· 预算 ${amt(b.amountCents)}</span>`:''}</span><span class="${over?'over':''}" style="font-weight:500">${amt(v)} <span class="dim">${viewStats.expense>0?Math.round((v/viewStats.expense)*100):0}%</span>${over?' · 已超支':''}</span></div><div class="bar thinner"><i style="width:${Math.max(0,(v/maxExp)*100)}%;background:${over?'var(--danger)':'var(--accent)'}"></i></div></div>`;}).join('')}
     </section>
       <div class="divider">
@@ -536,6 +589,7 @@ function renderStats(){
       ${alloc.map((a,i)=>`<div class="alloc-row"><span class="dot" style="background:${ALLOC_COLORS[i%ALLOC_COLORS.length]}"></span><span class="grow">${esc(a.cat)}</span><span class="pct">${t.totalAssets>0?Math.round((a.sum/t.totalAssets)*100):0}%</span><span class="amt">${amtHTML(a.sum)}</span></div>`).join('')}`}
     </section>
   </div>`;
+  const sbs=$('#statsBudgetSet');if(sbs)sbs.addEventListener('click',()=>openBudgetModal());
   const gotoMonth=m=>{ui.flowMonth=m;state.settings.selectedMonth=m;persist();setTab('tx');};
   $$('#page-stats [data-cmp-month]').forEach(b=>b.addEventListener('click',()=>gotoMonth(b.dataset.cmpMonth)));
   $$('#page-stats [data-year-month]').forEach(b=>b.addEventListener('click',()=>gotoMonth(b.dataset.yearMonth)));
@@ -821,17 +875,17 @@ function txFormHTML(){
         <input type="hidden" name="category" value="${cat}">
         <input type="hidden" name="refund" value="${isRefundForm?'1':''}">
       </div>
-      <div class="field"><label>日期<input name="date" type="date" value="${date}"></label></div>
+      <div class="field"><label>日期<span class="date-wrap"><input name="date" type="date" value="${date}" aria-label="日期"><span class="date-display" id="txDateDisplay" aria-hidden="true">${esc(date)}</span></span></label></div>
       <div id="txTransferWrap" class="${type==='transfer'?'':'hidden'}">
         <div class="stack-sm">
           <div class="field"><label>转出账户 *<select name="account" aria-label="转出账户"><option value="">请选择</option>${opts(assetId,'（负债）')}</select></label></div>
           <div class="field"><label>转入账户 *<select name="toAccount" aria-label="转入账户"><option value="">请选择</option>${opts(toId,'（负债）')}</select></label></div>
-          ${state.assets.length<2?'<p class="dim" style="font-size:12px">转账需要至少两个账户，去「我的」页先添加。</p>':''}
+          ${state.assets.length<2?'<p class="dim" style="font-size:12px">转账需要至少两个账户。</p><button type="button" class="btn-tinted full" id="quickAddAccountBtn2">＋ 快捷添加账户</button>':''}
         </div>
       </div>
       <div id="txAccountWrap" class="${type==='transfer'?'hidden':''}">
         <div class="field"><label>关联账户（选了自动加减余额）<select name="accountSingle" aria-label="关联资产账户"><option value="">不关联资产（只记流水）</option>${assetOpts}</select></label></div>
-        ${state.assets.length===0?'<p class="dim" style="font-size:12px;margin-top:4px">还没有资产，去「我的」页先添加银行卡 / 现金等，之后记账就能选它自动加减。</p>':''}
+        ${state.assets.length===0?'<p class="dim" style="font-size:12px;margin-top:4px">还没有账户，先快捷添加一个，记账就能自动加减余额。</p><button type="button" class="btn-tinted full" id="quickAddAccountBtn" style="margin-top:8px">＋ 快捷添加账户</button>':''}
       </div>
       <p class="accent-text hidden" id="txPreview" style="font-size:12px"></p>
       <p class="dim hidden" id="txRollbackNote" style="font-size:12px">删掉这笔流水时，余额会自动回滚。</p>
@@ -909,6 +963,10 @@ function bindTxForm(){
     $$('#txRefundChips button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
     $$('#txCatChips button').forEach(x=>x.setAttribute('aria-pressed','false'));
   }));
+  const dateInput=f.elements.date,dateDisp=$('#txDateDisplay');
+  const syncDateDisp=()=>{if(dateDisp)dateDisp.textContent=dateInput.value||'';};
+  if(dateInput){dateInput.addEventListener('input',syncDateDisp);dateInput.addEventListener('change',syncDateDisp);syncDateDisp();}
+  ['quickAddAccountBtn','quickAddAccountBtn2'].forEach(id=>{const b=document.getElementById(id);if(b)b.addEventListener('click',()=>{syncDraft();openQuickAccountModal();});});
   const copyBtn=$('#txCopyBtn');
   if(copyBtn)copyBtn.addEventListener('click',()=>{
     const src=state.transactions.find(x=>String(x.id)===String(ui.txEditing));if(!src)return;
@@ -950,6 +1008,11 @@ function bindTxForm(){
     applyTx(row,1);
     if(type!=='transfer'){if(assetId)state.settings.lastAccountId=String(assetId);if(row.category)state.settings.lastCategory=row.category;}
     ui.txEditing=null;ui.txDraft=null;ui.txNotice='';
+    if(!old&&ui.pendingRecurringId){
+      const r=(state.recurring||[]).find(x=>String(x.id)===String(ui.pendingRecurringId));
+      if(r)r.lastDoneMonth=monthNow();
+      ui.pendingRecurringId=null;
+    }
     persist();
     showToast(old?'已保存修改':'已记一笔');
     if(old)setTab('tx');
@@ -1052,31 +1115,37 @@ function exportFlowCsv(){
 function renderMine(){
   $('#page-mine').innerHTML=`
   <div class="stack" style="gap:22px">
-    <section>
+    <section class="mine-group">
       <div class="sec-head"><h2>资产账户</h2></div>
       <div id="mineAssets" style="margin-top:10px"></div>
     </section>
-    <section>
+    <section class="mine-group">
       <div class="sec-head"><h2>风控与安全</h2></div>
       <div id="mineRisk" style="margin-top:10px"></div>
     </section>
-    <section>
+    <section class="mine-group">
+      <div class="sec-head"><h2>参数与 AI 设置</h2></div>
+      <div id="mineSettings" style="margin-top:10px"></div>
+    </section>
+    <section class="mine-group">
       <div class="sec-head"><h2>周期账单提醒</h2></div>
       <div id="mineRecurring" style="margin-top:10px"></div>
     </section>
-    <section class="card card-sm">
-      <h3>数据管理</h3>
+    <section class="mine-group">
+      <div class="sec-head"><h2>数据管理</h2></div>
+      <div class="card card-sm" style="margin-top:10px">
       <p class="muted-text">数据只存在这台手机里。换手机时导出备份再导入。${state.settings.lastExportAt?`上次导出：${esc(String(state.settings.lastExportAt).slice(0,10))}。`:''}</p>
-      <p class="muted-text" style="margin-top:6px">注意：普通备份是明文文件，含全部账目，请妥善保管、不要随手转发。加密备份需要口令，忘记口令将无法恢复。</p>
+      <p class="muted-text" style="margin-top:6px">推荐导出加密备份。明文备份含全部账目，请妥善保管、不要随手转发；加密备份需要口令，忘记口令将无法恢复。</p>
       <div class="field" style="margin-top:12px"><label>加密口令（导出加密备份时用）<input id="backupPassword" type="password" autocomplete="new-password" placeholder="至少 6 位，自己记牢"></label></div>
       <div class="stack-sm" style="margin-top:12px">
-        <button type="button" class="btn-tinted full" id="mineExportBtn" aria-label="导出 JSON 备份">导出 JSON 备份（明文）</button>
-        <button type="button" class="btn-ghost full" id="mineExportEncBtn" aria-label="导出加密备份">导出加密备份</button>
+        <button type="button" class="btn-accent full" id="mineExportEncBtn" aria-label="导出加密备份（推荐）">导出加密备份（推荐）</button>
+        <button type="button" class="btn-ghost full" id="mineExportBtn" aria-label="导出 JSON 备份（明文）">导出 JSON 备份（明文）</button>
         <button type="button" class="btn-ghost full" id="mineImportBtn" aria-label="导入备份">导入备份</button>
         <button type="button" class="btn-ghost full" id="mineCsvBtn" aria-label="导出当月流水 CSV">导出 ${ymLabel(ui.flowMonth)}流水 CSV</button>
         <button type="button" class="btn-ghost full" id="mineCsvAllBtn" aria-label="导出全部流水 CSV">导出全部流水 CSV</button>
       </div>
       <p class="dim" id="mineBackupMsg" style="font-size:13px;margin-top:8px"></p>
+      </div>
     </section>
   </div>`;
   $('#mineExportBtn').addEventListener('click',exportBackup);
@@ -1085,21 +1154,23 @@ function renderMine(){
   $('#mineCsvBtn').addEventListener('click',exportFlowCsv);
   $('#mineCsvAllBtn').addEventListener('click',exportAllCsv);
   renderAssets();
-  renderRecurring();
   renderRisk();
+  renderSettings();
+  renderRecurring();
 }
 function renderRecurring(){
   const el=$('#mineRecurring');if(!el)return;
   const list=[...(state.recurring||[])].sort((a,b)=>a.day-b.day);
   const ym=monthNow();
   el.innerHTML=`<div class="stack">
-    <p class="note-text">房租、花呗还款日这类每月固定支出，到期前 3 天在首页提醒。只提醒，不自动记账。</p>
-    ${list.length?`<div class="list-card">${list.map(r=>`<div class="reminder-row"><div class="main"><p class="title">${esc(r.name)}${r.amountCents>0?` · ${amt(r.amountCents)}`:''}</p><p class="sub">每月 ${r.day} 日${r.lastDoneMonth===ym?' · 本月已处理':''}</p></div>${r.lastDoneMonth===ym?'':`<button type="button" class="btn-tinted sm" data-recurring-done="${r.id}">本月已处理</button>`}<button type="button" class="x-btn" data-recurring-del="${r.id}" aria-label="删除提醒 ${esc(r.name)}">×</button></div>`).join('')}</div>`:''}
+    <p class="note-text">房租、花呗还款日这类每月固定支出，到期前 3 天在首页提醒。点「已支付，记一笔」会预填到记一笔页，你确认保存后本月自动标记已处理；不会自动记账。</p>
+    ${list.length?`<div class="list-card">${list.map(r=>`<div class="reminder-row"><div class="main"><p class="title">${esc(r.name)}${r.amountCents>0?` · ${amt(r.amountCents)}`:''}</p><p class="sub">每月 ${r.day} 日${r.lastDoneMonth===ym?' · 本月已处理':''}</p></div>${r.lastDoneMonth===ym?'':`<button type="button" class="btn-tinted sm" data-recurring-pay="${r.id}">已支付，记一笔</button><button type="button" class="btn-ghost sm" data-recurring-done="${r.id}">本月已处理</button>`}<button type="button" class="x-btn" data-recurring-del="${r.id}" aria-label="删除提醒 ${esc(r.name)}">×</button></div>`).join('')}</div>`:''}
     <form class="card card-sm" id="recurringForm">
       <div class="form-grid">
         <div class="field"><label>名称<input name="name" placeholder="如：房租 / 花呗还款" maxlength="40"></label></div>
         <div class="field"><label>每月几号<input name="day" type="number" inputmode="numeric" min="1" max="31" step="1" placeholder="如：8"></label></div>
         <div class="field"><label>金额（元，可选）<input name="amount" type="number" inputmode="decimal" min="0" step="0.01" placeholder="可选"></label></div>
+        <div class="field"><label>记账分类<select name="category" aria-label="周期账单记账分类">${EXP_CATS.map(c=>`<option ${c==='其他支出'?'selected':''}>${c}</option>`).join('')}</select></label></div>
       </div>
       <p class="err hidden" id="recurringErr"></p>
       <button type="submit" class="btn-accent full" style="margin-top:12px" aria-label="添加周期提醒">添加提醒</button>
@@ -1118,35 +1189,121 @@ function renderRecurring(){
     if(!name||!(day>=1&&day<=31)){errEl.textContent='请填写名称和每月日期（1–31 号）';errEl.classList.remove('hidden');return;}
     const amtV=parseFloat(d.get('amount'));
     state.recurring=state.recurring||[];
-    state.recurring.push({id:newId(),name,day,amountCents:isFinite(amtV)&&amtV>0?Math.round(amtV*100):0,lastDoneMonth:''});
+    state.recurring.push({id:newId(),name,day,amountCents:isFinite(amtV)&&amtV>0?Math.round(amtV*100):0,category:EXP_CATS.includes(d.get('category'))?d.get('category'):'',lastDoneMonth:''});
     persist();showToast('已添加周期提醒');
   });
+}
+function securityStale(s){
+  const d=String((s&&s.lastCheckedAt)||'').slice(0,10);
+  if(!validDateStr(d))return false;
+  return (Date.now()-new Date(d+'T00:00:00').getTime())>90*86400000;
+}
+function renderSettings(){
+  const el=$('#mineSettings');if(!el)return;
+  el.innerHTML=`
+    <section class="card card-sm">
+      <h3>预算、应急金与 AI</h3>
+      <div class="form-grid" style="margin-top:12px">
+        <div class="field"><label>月度预算（元）<input id="setBudget" type="number" inputmode="decimal" min="0" step="0.01"></label></div>
+        <div class="field"><label>应急金目标（月）<input id="setEmg" type="number" min="1" max="24" step="1"></label></div>
+        <div class="field"><label>DeepSeek API Key（只存本机）<input id="setDsKey" type="password" autocomplete="off" placeholder="未填写，在此粘贴 Key"></label></div>
+        <div class="field"><label style="display:flex;align-items:center;gap:8px"><input id="setAiAssist" type="checkbox" style="width:auto;min-height:0;margin-top:0"> 本地规则没把握时，用 AI 辅助识别</label></div>
+        <p class="dim" id="dsKeyStatus" style="font-size:12px;margin-top:4px"></p>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center"><button type="button" class="btn-tinted sm" id="dsTestBtn">测试连接</button><button type="button" class="text-btn" id="dsClearKey">清除已保存的 Key</button></div>
+        <p class="dim" id="dsTestMsg" style="font-size:12px;margin-top:4px"></p>
+        <p class="dim" style="font-size:12px;margin-top:4px">数据说明：一句话记账先用本机规则识别；只有本地没把握、且你填了 Key 并打开 AI 辅助时，才会把这句话发给 DeepSeek。截图 OCR 在本机离线识别，截图不上传。Key 只存本机，不随备份导出。</p>
+      </div>
+      <p class="accent-text hidden" id="riskMsg" style="font-size:13px;margin-top:8px">${esc(ui.riskMsg)}</p>
+      <button class="btn-accent full" id="saveSettingsBtn" aria-label="保存风控参数" style="margin-top:12px">保存参数</button>
+    </section>
+  `;
+  // Unsaved typed values live in ui.settingsDraft and survive every
+  // re-render; they are only seeded from saved settings on first render
+  // (or after an import resets settingsInit) — S1.
+  if(!ui.settingsInit||!ui.settingsDraft){
+    ui.settingsDraft={budget:state.settings.monthlyBudgetCents?String(state.settings.monthlyBudgetCents/100):'',emg:String(state.settings.emergencyMonths)};
+    ui.settingsInit=true;
+  }
+  $('#setBudget').value=ui.settingsDraft.budget;
+  $('#setEmg').value=ui.settingsDraft.emg;
+  $('#setBudget').addEventListener('input',e=>{ui.settingsDraft.budget=e.target.value;});
+  $('#setEmg').addEventListener('input',e=>{ui.settingsDraft.emg=e.target.value;});
+  // DeepSeek key: typed value lives only in memory until Save; the saved
+  // key is never echoed back into the input, only its presence is shown.
+  const dsInput=$('#setDsKey');
+  if(dsInput){
+    if(ui.aiDraftKey!=null)dsInput.value=ui.aiDraftKey;
+    dsInput.addEventListener('input',e=>{ui.aiDraftKey=e.target.value;});
+  }
+  const aiBox=$('#setAiAssist');
+  if(aiBox){aiBox.checked=state.settings.aiAssist!==false;aiBox.addEventListener('change',()=>{state.settings.aiAssist=aiBox.checked;persist();});}
+  const dsStatus=$('#dsKeyStatus');
+  if(dsStatus)dsStatus.textContent=dsKeyConfigured()?'Key 已填写，只存本机，不随备份导出。':'未填写 Key。填上后，本地没把握的句子会用 AI 辅助识别。';
+  const dsClear=$('#dsClearKey');
+  if(dsClear)dsClear.addEventListener('click',()=>{try{localStorage.removeItem(DS_KEY_STORAGE);}catch(e){} ui.aiDraftKey='';persist();});
+  if(ui.riskMsg)$('#riskMsg').classList.remove('hidden');
+  const dsTest=$('#dsTestBtn');
+  if(dsTest)dsTest.addEventListener('click',async()=>{
+    const msg=$('#dsTestMsg');
+    const typed=($('#setDsKey')?$('#setDsKey').value:'').trim();
+    const key=typed||getDsKey();
+    if(!key){if(msg)msg.textContent='还没填 Key，先粘贴 Key 再测试。';return;}
+    dsTest.disabled=true;if(msg)msg.textContent='测试中…';
+    const ok=await testDeepSeekConnection(key);
+    dsTest.disabled=false;
+    if(msg)msg.textContent=ok?'连接成功，Key 可用。':'连接失败：请检查 Key 和网络。';
+  });
+  $('#saveSettingsBtn').addEventListener('click',()=>{
+    const budgetYuan=parseFloat($('#setBudget').value||'0');
+    const emg=parseInt($('#setEmg').value||'6',10);
+    state.settings.monthlyBudgetCents=Math.round((budgetYuan||0)*100);
+    state.settings.emergencyMonths=Math.max(1,Math.min(24,emg||6));
+    const dsVal=($('#setDsKey')?$('#setDsKey').value:'').trim();
+    if(dsVal){try{localStorage.setItem(DS_KEY_STORAGE,dsVal);}catch(e){} ui.aiDraftKey='';}
+    ui.riskMsg=dsVal?'设置已保存，DeepSeek Key 已存到本机':'设置已保存';persist();
+  });
+}
+async function testDeepSeekConnection(key){
+  // Minimal request to verify the key; the key itself is never echoed.
+  const ctrl=new AbortController();
+  const timer=setTimeout(()=>ctrl.abort(),15000);
+  try{
+    const res=await fetch(DS_API_URL,{method:'POST',signal:ctrl.signal,
+      headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
+      body:JSON.stringify({model:'deepseek-flash',temperature:0,max_tokens:1,messages:[{role:'user',content:'ping'}]})});
+    return !!res.ok;
+  }catch(e){return false;}
+  finally{clearTimeout(timer);}
 }
 function renderRisk(){
   const t=computeTotals(),risk=computeRisk(t),auto=computeAutoAlerts(t);
   const levelBadge=l=>l==='high'?'badge high':l==='medium'?'badge medium':'badge low';
   const levelText=l=>l==='high'?'高':l==='medium'?'中':'低';
   const statusLabel={safe:'安全',warning:'需关注',danger:'危险'};
+  const emg=emergencyState(t);
   const indicators=[
-    {label:'负债率',value:risk.debtRatio>999?'>999%':`${risk.debtRatio}%`,hint:risk.debtRatio>50?'偏高，优先还高息负债':risk.debtRatio>30?'中等，留意还款节奏':'健康区间',bad:risk.debtRatio>50},
-    {label:'应急金覆盖',value:risk.emergencyMonths>99?'>99 个月':`${risk.emergencyMonths} 个月`,hint:t.emergencyGap>0?`目标 ${state.settings.emergencyMonths} 个月，还差 ${amt(t.emergencyGap)}`:`目标 ${state.settings.emergencyMonths} 个月，已达标`,bad:risk.emergencyMonths<3},
+    {label:'负债率',value:isColdStart()?'待录入数据':risk.debtRatio>999?'>999%':`${risk.debtRatio}%`,hint:isColdStart()?'先添加资产和负债':risk.debtRatio>50?'偏高，优先还高息负债':risk.debtRatio>30?'中等，留意还款节奏':'健康区间',bad:!isColdStart()&&risk.debtRatio>50},
+    {label:'应急金覆盖',value:emg.valid?(emg.coverageMonths>99?'>99 个月':`${emg.coverageMonths} 个月`):'待录入数据',hint:emg.valid?(t.emergencyGap>0?`目标 ${state.settings.emergencyMonths} 个月，还差 ${amt(t.emergencyGap)}`:`目标 ${state.settings.emergencyMonths} 个月，已达标`):'有了支出记录后按近 3 个月平均月支出计算',bad:emg.valid&&emg.coverageMonths<3},
     {label:'资产集中度',value:`最大单项 ${risk.maxShare}%`,hint:risk.maxShare>80?'过于集中，分散一下更稳':'分散程度尚可',bad:risk.maxShare>80},
     {label:'储蓄率（本月）',value:t.monthIncome>0?(t.savingsRate<-999?'支出远超收入':`${t.savingsRate}%`):'暂无收入记录',hint:t.savingsRate>=20?'很好，继续保持':'目标 20% 以上',bad:t.monthIncome>0&&t.savingsRate<10},
   ];
   $('#mineRisk').innerHTML=`
   <div class="stack" style="gap:20px">
-    <section class="card score-card">
+    <section class="card score-card tappable-card" id="riskScoreCard" role="button" tabindex="0" aria-label="查看风控健康度评分明细">
       <p class="eyebrow">风控健康度</p>
-      <p class="font-ledger score">${risk.score}<small> 分</small></p>
+      ${isColdStart()?`<p class="font-ledger score" style="font-size:30px">暂无评分</p>
+      <p class="level">待录入数据</p>
+      <p class="hint">先添加账户、记几笔账，这里会按负债率、应急金、集中度与账号安全算出评分。点这里看评分怎么算。</p>`
+      :`<p class="font-ledger score">${risk.score}<small> 分</small></p>
       <p class="level">${risk.level}</p>
-      <p class="hint">综合负债率、应急金、集中度与账号安全</p>
+      <p class="hint">综合负债率、应急金、集中度与账号安全 · 点这里看评分明细</p>`}
     </section>
     <section class="indicators">
       ${indicators.map(ind=>`<div class="indicator"><p class="l">${ind.label}</p><p class="font-ledger v ${ind.bad?'bad':''}">${ind.value}</p><p class="h">${ind.hint}</p></div>`).join('')}
     </section>
     <section class="card card-sm">
       <div class="row-between"><h3>应急金</h3><span class="dim" style="font-size:12px">目标 ${state.settings.emergencyMonths} 个月</span></div>
-      ${t.emergencyTarget>0?`<div class="bar"><i style="width:${Math.min(100,Math.round((t.liquid/t.emergencyTarget)*100))}%;background:${t.emergencyGap>0?'var(--warn)':'var(--ok)'}"></i></div><p class="muted-text">目标 ${amt(t.emergencyTarget)}（近 3 个月平均月支出 ${amt(t.avgMonthlyExpense)} × ${state.settings.emergencyMonths} 个月），现有可用资产 ${amt(t.available)}，${t.emergencyGap>0?`还差 <b class="warn-text">${amt(t.emergencyGap)}</b>`:'<b class="ok-text">已达标 ✓</b>'}</p>`:'<p class="muted-text">还没有支出记录，有了月支出后这里会算出应急金目标和缺口。</p>'}
+      ${emg.valid?`<div class="bar"><i style="width:${Math.min(100,Math.round((t.liquid/t.emergencyTarget)*100))}%;background:${t.emergencyGap>0?'var(--warn)':'var(--ok)'}"></i></div><p class="muted-text">目标 ${amt(t.emergencyTarget)}（近 3 个月平均月支出 ${amt(t.avgMonthlyExpense)} × ${state.settings.emergencyMonths} 个月），现有可用资产 ${amt(t.available)}，${t.emergencyGap>0?`还差 <b class="warn-text">${amt(t.emergencyGap)}</b>`:'<b class="ok-text">已达标 ✓</b>'}</p>`:'<p class="muted-text">待录入数据：还没有支出记录，有了月支出后这里会算出应急金目标和缺口。</p>'}
     </section>
     ${auto.length>0?`<section>
       <h3 style="padding:0 4px">自动提醒 <span class="dim" style="font-size:12px;font-weight:400">根据你的账本数据自动生成</span></h3>
@@ -1193,49 +1350,12 @@ function renderRisk(){
             ${[['safe','安全'],['warning','需关注'],['danger','危险']].map(([st,lbl])=>`<button type="button" data-sec-status="${s.id}:${st}" aria-pressed="${s.status===st}" aria-label="将 ${esc(s.name)} 设为${lbl}">${lbl}</button>`).join('')}
             <button type="button" data-sec-2fa="${s.id}" aria-pressed="${s.twoFactor}" aria-label="切换 ${esc(s.name)} 双重验证">${s.twoFactor?'双重验证已开':'双重验证未开'}</button>
           </div>
-          <p class="foot">${s.lastChecked?`最近检查 ${esc(s.lastChecked)}`:'尚未检查'} · 点状态按钮即更新检查日期</p>
+          <p class="foot">上次检查：${s.lastCheckedAt?esc(String(s.lastCheckedAt).slice(0,10)):'尚未检查'}${securityStale(s)?' · <b class="warn-text">超过 90 天，建议复查</b>':''}</p>
+          <button type="button" class="btn-tinted sm" data-sec-check="${s.id}" aria-label="标记 ${esc(s.name)} 已检查">标记已检查</button>
         </div>`).join('')}
       </div>
     </section>
-    <section class="card card-sm">
-      <h3>风控参数</h3>
-      <div class="form-grid" style="margin-top:12px">
-        <div class="field"><label>月度预算（元）<input id="setBudget" type="number" inputmode="decimal" min="0" step="0.01"></label></div>
-        <div class="field"><label>应急金目标（月）<input id="setEmg" type="number" min="1" max="24" step="1"></label></div>
-        <div class="field"><label>DeepSeek API Key（只存本机）<input id="setDsKey" type="password" autocomplete="off" placeholder="未填写，在此粘贴 Key"></label></div>
-        <div class="field"><label style="display:flex;align-items:center;gap:8px"><input id="setAiAssist" type="checkbox" style="width:auto;min-height:0;margin-top:0"> 本地规则没把握时，用 AI 辅助识别</label></div>
-        <p class="dim" id="dsKeyStatus" style="font-size:12px;margin-top:4px"></p>
-        <div><button type="button" class="text-btn" id="dsClearKey">清除已保存的 Key</button></div>
-      </div>
-      <p class="accent-text hidden" id="riskMsg" style="font-size:13px;margin-top:8px">${esc(ui.riskMsg)}</p>
-      <button class="btn-accent full" id="saveSettingsBtn" aria-label="保存风控参数" style="margin-top:12px">保存参数</button>
-    </section>
   </div>`;
-  // Unsaved typed values live in ui.settingsDraft and survive every
-  // re-render; they are only seeded from saved settings on first render
-  // (or after an import resets settingsInit) — S1.
-  if(!ui.settingsInit||!ui.settingsDraft){
-    ui.settingsDraft={budget:state.settings.monthlyBudgetCents?String(state.settings.monthlyBudgetCents/100):'',emg:String(state.settings.emergencyMonths)};
-    ui.settingsInit=true;
-  }
-  $('#setBudget').value=ui.settingsDraft.budget;
-  $('#setEmg').value=ui.settingsDraft.emg;
-  $('#setBudget').addEventListener('input',e=>{ui.settingsDraft.budget=e.target.value;});
-  $('#setEmg').addEventListener('input',e=>{ui.settingsDraft.emg=e.target.value;});
-  // DeepSeek key: typed value lives only in memory until Save; the saved
-  // key is never echoed back into the input, only its presence is shown.
-  const dsInput=$('#setDsKey');
-  if(dsInput){
-    if(ui.aiDraftKey!=null)dsInput.value=ui.aiDraftKey;
-    dsInput.addEventListener('input',e=>{ui.aiDraftKey=e.target.value;});
-  }
-  const aiBox=$('#setAiAssist');
-  if(aiBox){aiBox.checked=state.settings.aiAssist!==false;aiBox.addEventListener('change',()=>{state.settings.aiAssist=aiBox.checked;persist();});}
-  const dsStatus=$('#dsKeyStatus');
-  if(dsStatus)dsStatus.textContent=dsKeyConfigured()?'Key 已填写，只存本机，不随备份导出。':'未填写 Key。填上后，本地没把握的句子会用 AI 辅助识别。';
-  const dsClear=$('#dsClearKey');
-  if(dsClear)dsClear.addEventListener('click',()=>{try{localStorage.removeItem(DS_KEY_STORAGE);}catch(e){} ui.aiDraftKey='';persist();});
-  if(ui.riskMsg)$('#riskMsg').classList.remove('hidden');
   $$('#alertLevelPills button').forEach(b=>b.addEventListener('click',()=>{
     $('#alertForm').elements.level.value=b.dataset.level;
     $$('#alertLevelPills button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
@@ -1256,14 +1376,19 @@ function renderRisk(){
     e.preventDefault();
     const d=new FormData(e.currentTarget),name=(d.get('name')||'').toString().trim();
     if(!name){ui.riskMsg='请填写账号名称';renderRisk();return;}
-    state.security.push({id:newId(),name,category:d.get('category')||'其他',status:'safe',twoFactor:false,lastChecked:todayStr(),note:'',updatedAt:nextStamp()});
+    state.security.push({id:newId(),name,category:d.get('category')||'其他',status:'safe',twoFactor:false,lastChecked:todayStr(),lastCheckedAt:todayStr(),note:'',updatedAt:nextStamp()});
     ui.riskMsg='';persist();
   });
   $$('#mineRisk [data-sec-del]').forEach(b=>b.addEventListener('click',()=>{state.security=state.security.filter(x=>String(x.id)!==String(b.dataset.secDel));persist();}));
+  $$('#mineRisk [data-sec-check]').forEach(b=>b.addEventListener('click',()=>{
+    const s=state.security.find(x=>String(x.id)===String(b.dataset.secCheck));if(!s)return;
+    s.lastChecked=todayStr();s.lastCheckedAt=todayStr();s.updatedAt=nextStamp();persist();showToast('已标记检查');
+  }));
+  const rsc=$('#riskScoreCard');if(rsc){rsc.addEventListener('click',()=>openRiskBreakdown());rsc.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openRiskBreakdown();}});}
   $$('#mineRisk [data-sec-status]').forEach(b=>b.addEventListener('click',()=>{
     const [idv,st]=b.dataset.secStatus.split(':');
     const s=state.security.find(x=>String(x.id)===String(idv));if(!s)return;
-    s.status=st;s.lastChecked=todayStr();s.updatedAt=nextStamp();persist();
+    s.status=st;s.lastChecked=todayStr();s.lastCheckedAt=todayStr();s.updatedAt=nextStamp();persist();
   }));
   $$('#mineRisk [data-sec-2fa]').forEach(b=>b.addEventListener('click',()=>{
     // dataset key for data-sec-2fa is literally "sec-2fa" (the dash before
@@ -1272,15 +1397,6 @@ function renderRisk(){
     const s=state.security.find(x=>String(x.id)===String(b.getAttribute('data-sec-2fa')));if(!s)return;
     s.twoFactor=!s.twoFactor;s.updatedAt=nextStamp();persist();
   }));
-  $('#saveSettingsBtn').addEventListener('click',()=>{
-    const budgetYuan=parseFloat($('#setBudget').value||'0');
-    const emg=parseInt($('#setEmg').value||'6',10);
-    state.settings.monthlyBudgetCents=Math.round((budgetYuan||0)*100);
-    state.settings.emergencyMonths=Math.max(1,Math.min(24,emg||6));
-    const dsVal=($('#setDsKey')?$('#setDsKey').value:'').trim();
-    if(dsVal){try{localStorage.setItem(DS_KEY_STORAGE,dsVal);}catch(e){} ui.aiDraftKey='';}
-    ui.riskMsg=dsVal?'设置已保存，DeepSeek Key 已存到本机':'设置已保存';persist();
-  });
 }
 // Save a parsed quick entry straight away (no form confirmation), with the
 // same balance linkage as the manual form. Returns the saved row, or 'dup'
@@ -1737,6 +1853,118 @@ function bindQuickParse(){
   input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();run();}});
   bindOcr();
 }
+
+// ---- v39 modals: budget / explanations / quick account / risk breakdown ----
+function openBudgetModal(){
+  const dlg=$('#budgetDialog');if(!dlg)return;
+  const input=$('#budgetModalInput');
+  const cur=Number(state.settings.monthlyBudgetCents)||0;
+  if(input)input.value=cur?String(cur/100):'';
+  const err=$('#budgetModalErr');if(err)err.classList.add('hidden');
+  if(!dlg.open)dlg.showModal();
+  if(input)setTimeout(()=>input.focus(),50);
+}
+function bindBudgetModal(){
+  const dlg=$('#budgetDialog');if(!dlg||dlg.dataset.bound)return;dlg.dataset.bound='1';
+  $('#budgetModalCancel').addEventListener('click',()=>dlg.close());
+  $('#budgetModalSave').addEventListener('click',()=>{
+    const v=parseFloat($('#budgetModalInput').value);
+    const err=$('#budgetModalErr');
+    if(!isFinite(v)||v<=0){err.textContent='请填写大于 0 的月度总预算（元）';err.classList.remove('hidden');return;}
+    state.settings.monthlyBudgetCents=Math.round(v*100);
+    if(ui.settingsDraft)ui.settingsDraft.budget=String(v);
+    dlg.close();persist();showToast('月度总预算已设置');
+  });
+  dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close();});
+}
+function openExplain(kind){
+  const dlg=$('#explainDialog');if(!dlg)return;
+  const title=$('#explainTitle'),body=$('#explainBody');
+  if(kind==='netMode'){
+    title.textContent='含不动 / 不含不动';
+    body.innerHTML='「含不动」净资产 = 全部资产 − 全部负债，房产等不能直接花的也算进来，看的是总家底。<br><br>「不含不动」可用净资产 = 可用资产 − 全部负债，只看能直接花的钱还剩多少，日常更贴近手头宽裕程度。';
+  }else{
+    title.textContent='可用资产 / 不动资产';
+    body.innerHTML='按添加账户时选的「归类」分，不按分类自动判断：<br><br>可用资产：归类选了「可用 · 能直接花」的资产账户，如现金、银行卡、余额宝等（基金/股票若选可用也算可用）。<br><br>不动资产：归类选了「不动 · 不能直接花」的资产账户，如房产。想改归类，点该账户编辑即可。<br><br>负债不算进可用/不动，单独从净资产里扣。';
+  }
+  if(!dlg.open)dlg.showModal();
+}
+function bindExplainDialog(){
+  const dlg=$('#explainDialog');if(!dlg||dlg.dataset.bound)return;dlg.dataset.bound='1';
+  $('#explainClose').addEventListener('click',()=>dlg.close());
+  dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close();});
+}
+function openQuickAccountModal(){
+  const dlg=$('#quickAccountDialog');if(!dlg)return;
+  const err=$('#qaErr');if(err)err.classList.add('hidden');
+  if(!dlg.open)dlg.showModal();
+  const name=$('#qaName');if(name)setTimeout(()=>name.focus(),50);
+}
+function bindQuickAccountModal(){
+  const dlg=$('#quickAccountDialog');if(!dlg||dlg.dataset.bound)return;dlg.dataset.bound='1';
+  $('#qaCancel').addEventListener('click',()=>dlg.close());
+  $('#qaSave').addEventListener('click',()=>{
+    const name=$('#qaName').value.trim();
+    const amountRaw=$('#qaAmount').value;
+    const err=$('#qaErr');
+    if(!name){err.textContent='请填写账户名称';err.classList.remove('hidden');return;}
+    if(amountRaw!==''&&(!isFinite(Number(amountRaw))||Number(amountRaw)<0)){err.textContent='初始余额请填 0 或正数';err.classList.remove('hidden');return;}
+    const row={id:newId(),name,kind:'asset',category:$('#qaCategory').value,
+      liquidity:$('#qaLiquidity').value==='illiquid'?'illiquid':'liquid',
+      amountCents:Math.round((parseFloat(amountRaw)||0)*100),institution:'',note:'',updatedAt:nextStamp(),fundCode:'',lastNav:null,lastNavDate:''};
+    state.assets.push(row);
+    state.settings.lastAccountId=String(row.id);
+    // Auto-select the new account in the 记一笔 form, keeping typed values.
+    const td=ui.txDraft||{type:ui.txType};
+    td.assetId=String(row.id);
+    if(td.type==='transfer'&&!td.toAccountId&&state.assets.length>=2){
+      const other=state.assets.find(a=>String(a.id)!==String(row.id));
+      if(other)td.toAccountId=String(other.id);
+    }
+    ui.txDraft=td;
+    dlg.close();
+    try{localStorage.setItem(STORE_KEY,JSON.stringify(state));}catch(e){}
+    render();
+    showToast('账户已添加，已自动选中');
+  });
+  dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close();});
+}
+function openRiskBreakdown(){
+  const dlg=$('#riskDialog');if(!dlg)return;
+  const t=computeTotals(),risk=computeRisk(t),emg=emergencyState(t),b=risk.breakdown;
+  const cold=isColdStart();
+  const rows=[
+    {label:'负债率',value:cold?'待录入数据':`${risk.debtRatio}%`,weight:'最多扣 25 分',deduct:b.debtDeduct,
+     status:cold?'暂无数据':risk.debtRatio>50?'偏高':risk.debtRatio>30?'中等':risk.debtRatio>10?'略高':'健康',
+     advice:'负债率 = 总负债 ÷ 总资产。>50% 扣 25，>30% 扣 15，>10% 扣 5。优先还高息负债。'},
+    {label:'应急金覆盖',value:emg.valid?`${emg.coverageMonths} 个月`:'待录入数据',weight:'最多扣 20 分',deduct:b.emergencyDeduct,
+     status:emg.valid?(emg.reached?'已达标':emg.coverageMonths<1?'不足 1 个月':emg.coverageMonths<3?'偏少':'接近目标'):'暂无支出数据',
+     advice:`覆盖月数按近 3 个月平均月支出算；扣分按本月支出覆盖 ${risk.emergencyMonths} 个月算：<1 个月扣 20，<3 个月扣 10。目标 ${state.settings.emergencyMonths} 个月，先攒够 3 个月可用资产。`},
+    {label:'资产集中度',value:cold?'待录入数据':`最大单项 ${risk.maxShare}%`,weight:'最多扣 15 分',deduct:b.concentrationDeduct,
+     status:cold?'暂无数据':risk.maxShare>80?'过于集中':risk.maxShare>60?'偏集中':'分散尚可',
+     advice:'单个资产占总资产 >80% 扣 15，>60% 扣 8。别把钱全压在一个账户/品种上。'},
+    {label:'储蓄率（本月）',value:t.monthIncome>0?`${t.savingsRate}%`:'暂无收入记录',weight:'不计入评分',deduct:0,
+     status:t.monthIncome>0?(t.savingsRate>=20?'很好':t.savingsRate>=10?'一般':'偏低'):'暂无数据',
+     advice:'储蓄率只作参考、不扣分。目标 20% 以上：本月结余 ÷ 本月收入。'},
+    {label:'账号安全与预警',value:`预警 ${risk.openAlerts} 条 · 危险 ${risk.dangerSecs} · 需关注 ${risk.warnSecs} · 未开双重验证 ${risk.no2fa}`,weight:'逐项扣分',deduct:b.securityDeduct,
+     status:b.securityDeduct===0?'无扣分':'有扣分项',
+     advice:'未处理预警每条扣 5，危险账号每个扣 10，需关注每个扣 4，未开双重验证每个扣 2。在下方清单里逐个处理。'},
+  ];
+  $('#riskDialogBody').innerHTML=`
+    <p class="muted-text">${cold?'暂无评分 · 待录入数据。先添加账户、记几笔账再看评分。下面是评分规则：基础 100 分，逐项扣分，最低 5 分。':`当前 <b>${risk.score} 分 · ${risk.level}</b>。基础 100 分，逐项扣分，最低 5 分；80+ 稳健，60+ 需留意，40+ 偏高风险。`}</p>
+    ${rows.map(r=>`<div class="breakdown-row">
+      <div class="row-between"><b>${r.label}</b><span class="${r.deduct>0?'warn-text':'ok-text'}">${r.deduct>0?`−${r.deduct} 分`:'不扣分'}</span></div>
+      <p class="muted-text">${esc(r.value)} · ${r.weight} · ${r.status}</p>
+      <p class="dim" style="font-size:12px">${r.advice}</p>
+    </div>`).join('')}`;
+  if(!dlg.open)dlg.showModal();
+}
+function bindRiskDialog(){
+  const dlg=$('#riskDialog');if(!dlg||dlg.dataset.bound)return;dlg.dataset.bound='1';
+  $('#riskDialogClose').addEventListener('click',()=>dlg.close());
+  dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close();});
+}
+
 // ---- Toast, confirm dialog, offline + SW update notices ----
 let toastTimer=null;
 function showToast(msg){
@@ -1836,6 +2064,7 @@ async function decryptBackup(payload,password){
   return JSON.parse(new TextDecoder().decode(plain));
 }
 function applyImport(v){
+  // 覆盖导入: previous behaviour — imported state replaces current state.
   if(!v||!Array.isArray(v.assets)||!Array.isArray(v.transactions))throw new Error('bad format');
   const report={};
   const next=normalizeState(v,report);
@@ -1844,8 +2073,84 @@ function applyImport(v){
   ui.settingsInit=false;ui.settingsDraft=null;ui.txEditing=null;ui.assetEditing=null;
   persist();
   const skipped=(report.skippedTx||0)+(report.skippedAssets||0);
-  const msg=`备份已导入：${state.transactions.length} 笔流水、${state.assets.length} 个账户${skipped?`，跳过 ${skipped} 条异常记录`:''}。`;
+  const msg=`备份已导入（覆盖）：${state.transactions.length} 笔流水、${state.assets.length} 个账户${skipped?`，跳过 ${skipped} 条异常记录`:''}。`;
   backupMsg(msg);showToast('备份已导入');
+}
+// 合并导入 semantics:
+// - Assets dedupe by id. Id collision -> keep the EXISTING asset as-is
+//   (imported balance/name ignored); imported transactions referencing
+//   that id link to the existing asset.
+// - New assets are imported with their stored balance, and transactions
+//   referencing a NEW asset are NOT re-applied to it (its stored balance
+//   already includes them) — no double counting.
+// - Transactions dedupe by id: an id already present is skipped entirely
+//   (no balance change). A merged-in NEW transaction applies its linkage
+//   exactly once, per side: only sides pointing at pre-existing assets
+//   move money; sides pointing at newly imported assets do not.
+// - Budgets/recurring/security/alerts dedupe by id (budgets also by
+//   category, existing wins). Settings keep current values.
+function mergeImport(v){
+  if(!v||!Array.isArray(v.assets)||!Array.isArray(v.transactions))throw new Error('bad format');
+  const report={};
+  const imported=normalizeState(v,report);
+  const existingAssetIds=new Set(state.assets.map(a=>String(a.id)));
+  const newAssets=imported.assets.filter(a=>!existingAssetIds.has(String(a.id)));
+  const newAssetIds=new Set(newAssets.map(a=>String(a.id)));
+  for(const a of newAssets)state.assets.push(a);
+  const existingTxIds=new Set(state.transactions.map(t=>String(t.id)));
+  let addedTx=0,skippedTx=0;
+  for(const tx of imported.transactions){
+    if(existingTxIds.has(String(tx.id))){skippedTx++;continue;}
+    existingTxIds.add(String(tx.id));
+    state.transactions.push(tx);addedTx++;
+    const main=account(tx.accountId);
+    if(main&&existingAssetIds.has(String(tx.accountId)))main.amountCents+=effectOn(main,tx,'main');
+    if(tx.type==='transfer'){
+      const dest=account(tx.toAccountId);
+      if(dest&&existingAssetIds.has(String(tx.toAccountId)))dest.amountCents+=effectOn(dest,tx,'dest');
+    }
+    void newAssetIds;
+  }
+  const mergeById=(cur,inc)=>{const ids=new Set(cur.map(x=>String(x.id)));for(const x of inc)if(!ids.has(String(x.id)))cur.push(x);};
+  const budgetCats=new Set(state.budgets.map(b=>b.category));
+  const budgetIds=new Set(state.budgets.map(b=>String(b.id)));
+  for(const b of imported.budgets)if(!budgetIds.has(String(b.id))&&!budgetCats.has(b.category))state.budgets.push(b);
+  mergeById(state.recurring,imported.recurring);
+  mergeById(state.security,imported.security);
+  mergeById(state.alerts,imported.alerts);
+  ui.settingsInit=false;ui.settingsDraft=null;ui.txEditing=null;ui.assetEditing=null;
+  persist();
+  const msg=`备份已合并：新增 ${newAssets.length} 个账户、${addedTx} 笔流水，跳过已存在的 ${skippedTx} 笔。现有共 ${state.assets.length} 个账户、${state.transactions.length} 笔流水。`;
+  backupMsg(msg);showToast('备份已合并导入');
+  return {addedAssets:newAssets.length,addedTx,skippedTx};
+}
+let pendingImport=null;
+function showImportPreview(v){
+  if(!v||!Array.isArray(v.assets)||!Array.isArray(v.transactions))throw new Error('bad format');
+  pendingImport=v;
+  const date=(v.settings&&v.settings.lastExportAt)?String(v.settings.lastExportAt).slice(0,10):'';
+  $('#importPreviewBody').innerHTML=`
+    <p class="muted-text">备份日期：${date?esc(date):'未知（备份里没有导出时间）'}</p>
+    <p class="muted-text">账户 ${v.assets.length} 个 · 流水 ${v.transactions.length} 笔${Array.isArray(v.recurring)&&v.recurring.length?` · 周期账单 ${v.recurring.length} 条`:''}${Array.isArray(v.security)&&v.security.length?` · 账号安全 ${v.security.length} 条`:''}</p>
+    <p class="muted-text">当前数据：账户 ${state.assets.length} 个 · 流水 ${state.transactions.length} 笔。</p>
+    <p class="dim" style="font-size:12px">覆盖：用备份替换当前全部数据。合并：保留当前数据，只补进备份里没有的账户和流水（按 id 去重，余额不重复计算）。</p>`;
+  const dlg=$('#importPreviewDialog');
+  if(dlg&&!dlg.open)dlg.showModal();
+}
+function bindImportPreview(){
+  const dlg=$('#importPreviewDialog');if(!dlg||dlg.dataset.bound)return;dlg.dataset.bound='1';
+  const finish=mode=>{
+    const v=pendingImport;pendingImport=null;
+    if(dlg.open)dlg.close();
+    const bd=$('#backupDialog');if(bd&&bd.open)bd.close();
+    if(!v||!mode)return;
+    try{ if(mode==='merge')mergeImport(v); else applyImport(v); }
+    catch(e){backupMsg('无法导入：文件格式不正确，当前数据未受影响。');}
+  };
+  $('#importOverwriteBtn').addEventListener('click',()=>finish('overwrite'));
+  $('#importMergeBtn').addEventListener('click',()=>finish('merge'));
+  $('#importPreviewCancel').addEventListener('click',()=>finish(null));
+  dlg.addEventListener('click',e=>{if(e.target===dlg)finish(null);});
 }
 $('#exportButton').addEventListener('click',exportBackup);
 let pendingEncrypted=null;
@@ -1859,9 +2164,7 @@ $('#importFile').addEventListener('change',async e=>{
       backupMsg('这是加密备份，请输入导出时设置的口令再点「确认导入」。');
       return;
     }
-    if(!v||!Array.isArray(v.assets)||!Array.isArray(v.transactions))throw new Error('bad format');
-    if(!confirm('导入将替换当前浏览器中的财务数据，是否继续？'))return;
-    applyImport(v);
+    showImportPreview(v);
   }catch(err){backupMsg('无法导入：文件格式不正确。');}
   finally{e.target.value='';}
 });
@@ -1873,33 +2176,60 @@ if(importConfirmBtn)importConfirmBtn.addEventListener('click',async()=>{
   if(!password){backupMsg('请输入加密备份的口令。');return;}
   try{
     const v=await decryptBackup(pendingEncrypted,password);
-    if(!confirm('导入将替换当前浏览器中的财务数据，是否继续？'))return;
-    applyImport(v);
     pendingEncrypted=null;
+    showImportPreview(v);
     if(pwEl)pwEl.value='';
     const row=$('#importPasswordRow');if(row)row.classList.add('hidden');
   }catch(err){backupMsg('口令不对或文件已损坏，未导入，当前数据未受影响。');}
 });
+let swWaitingWorker=null,swReloading=false;
+function showUpdateToast(worker){
+  if(worker)swWaitingWorker=worker;
+  try{if(sessionStorage.getItem('finance-pwa-update-dismissed')==='1')return;}catch(e){}
+  const el=$('#updateToast');if(el)el.classList.add('show');
+}
+function bindUpdateToast(){
+  const el=$('#updateToast');if(!el||el.dataset.bound)return;el.dataset.bound='1';
+  $('#updateToastRefresh').addEventListener('click',()=>{
+    if(swWaitingWorker){swReloading=true;swWaitingWorker.postMessage({type:'SKIP_WAITING'});}
+    else location.reload();
+  });
+  $('#updateToastDismiss').addEventListener('click',()=>{
+    el.classList.remove('show');
+    try{sessionStorage.setItem('finance-pwa-update-dismissed','1');}catch(e){}
+  });
+}
+// Test/simulation hook: lets headless checks drive the waiting-toast UI
+// without a real second deploy.
+window.__showUpdatePrompt=()=>showUpdateToast(null);
 if('serviceWorker'in navigator&&location.protocol!=='file:'){
-  const hadController=!!navigator.serviceWorker.controller;
   window.addEventListener('load',()=>{
     navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(reg=>{
+      // Toast only when a new worker is actually waiting (never on first
+      // install, when there is no controller and nothing is waiting).
+      if(reg.waiting&&navigator.serviceWorker.controller)showUpdateToast(reg.waiting);
+      reg.addEventListener('updatefound',()=>{
+        const nw=reg.installing;if(!nw)return;
+        nw.addEventListener('statechange',()=>{
+          if(nw.state==='installed'&&navigator.serviceWorker.controller)showUpdateToast(nw);
+        });
+      });
       reg.update().catch(()=>{});
       document.addEventListener('visibilitychange',()=>{
         if(document.visibilityState==='visible')reg.update().catch(()=>{});
       });
     }).catch(()=>{});
   });
-  // sw.js skipWaiting()s on install, so a new version takes over at once;
-  // surface a gentle click-to-refresh banner instead of reloading under
-  // the user's fingers mid-entry. Cache strategy itself is unchanged.
   navigator.serviceWorker.addEventListener('controllerchange',()=>{
-    if(!hadController)return;
-    const b=$('#updateBanner');if(b)b.classList.add('show');
+    if(swReloading)location.reload();
   });
-  const ub=$('#updateBanner');
-  if(ub)ub.addEventListener('click',()=>location.reload());
 }
 bindQuickParse();
 bindConfirmDialog();
+bindBudgetModal();
+bindExplainDialog();
+bindQuickAccountModal();
+bindRiskDialog();
+bindImportPreview();
+bindUpdateToast();
 render();
