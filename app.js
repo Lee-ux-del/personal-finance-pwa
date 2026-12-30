@@ -120,6 +120,37 @@ const amtShort=c=>state.settings.hideAmounts?'••••':yuanShort(c);
 // Display-only amount: ¥ and decimals step back so the integer part carries
 // the hierarchy. Text contexts (toast/confirm/options) keep plain amt().
 const amtHTML=c=>{if(state.settings.hideAmounts)return '••••';const v=(Number(c)||0)/100;const a=Math.abs(v);const s=a.toLocaleString('zh-CN',{minimumFractionDigits:a%1===0?0:2,maximumFractionDigits:2});const p=s.split('.');return `${v<0?'<span class="sign">−</span>':''}<span class="cur">¥</span>${p[0]}${p[1]?`<span class="dec">.${p[1]}</span>`:''}`;};
+// v40 NumberFlow-style digit roll for the hero net-worth number only:
+// each digit is a 0-9 strip that rolls from the previous value's digit
+// (aligned from the right) to the new one. First render and unchanged
+// values stay static; hidden amounts never animate.
+let heroPrevCents=null;
+const rollDigitsOf=c=>{const a=Math.abs((Number(c)||0)/100);return a.toLocaleString('zh-CN',{minimumFractionDigits:a%1===0?0:2,maximumFractionDigits:2}).replace(/[^0-9]/g,'');};
+function heroAmtHTML(c){
+  if(state.settings.hideAmounts){heroPrevCents=Number(c)||0;return '••••';}
+  const cents=Number(c)||0,v=cents/100,a=Math.abs(v);
+  const s=a.toLocaleString('zh-CN',{minimumFractionDigits:a%1===0?0:2,maximumFractionDigits:2});
+  const p=s.split('.');
+  const prev=heroPrevCents===null||heroPrevCents===cents?null:rollDigitsOf(heroPrevCents);
+  const next=rollDigitsOf(cents);
+  let di=0;
+  const digitHTML=ch=>{
+    const from=prev===null?ch:(prev[prev.length-next.length+di]||'0');di++;
+    const strip='0123456789'.split('').map(d=>`<span>${d}</span>`).join('');
+    return `<span class="roll-d" aria-hidden="true"><span class="roll-s" style="transform:translateY(-${from}em)" data-to="${ch}">${strip}</span></span>`;
+  };
+  const intHTML=p[0].split('').map(ch=>/\d/.test(ch)?digitHTML(ch):`<span class="roll-sep" aria-hidden="true">${ch}</span>`).join('');
+  const decHTML=p[1]?`<span class="dec"><span aria-hidden="true">.</span>${p[1].split('').map(digitHTML).join('')}</span>`:'';
+  heroPrevCents=cents;
+  return `${v<0?'<span class="sign" aria-hidden="true">−</span>':''}<span class="cur" aria-hidden="true">¥</span>${intHTML}${decHTML}`;
+}
+function animateHeroRoll(){
+  const strips=$$('#hero .roll-s[data-to]');
+  if(!strips.length)return;
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    strips.forEach(el=>{el.style.transform=`translateY(-${el.dataset.to}em)`;});
+  }));
+}
 const yuanToCents=v=>Math.round((Number(v)||0)*100);
 const newId=()=>crypto.randomUUID?crypto.randomUUID():`${Date.now()}-${Math.random().toString(16).slice(2)}`;
 function persist(){try{localStorage.setItem(STORE_KEY,JSON.stringify(state));}catch(e){}render();}
@@ -306,7 +337,26 @@ const catRules=[['交通',['地铁','公交','高铁','火车','打车','出租�
 // position (clamped to the new tab's height). The tab buttons and the
 // hero/flow entry buttons all call setTab only, like the original.
 function setTab(name){ui.tab=name;render();}
+function moveTabIndicator(animate=true){
+  const nav=$('#tabNav'),ind=$('#tabInd'),active=$(`#tabNav button[data-tab="${ui.tab}"]`);
+  if(!nav||!ind||!active)return;
+  if(!animate)ind.style.transition='none';
+  ind.style.width=active.offsetWidth+'px';
+  ind.style.height=active.offsetHeight+'px';
+  ind.style.transform=`translate(${active.offsetLeft}px,${active.offsetTop}px)`;
+  if(!animate)requestAnimationFrame(()=>{ind.style.transition='';});
+}
 function renderTabs(){
+  // v40: build the tab bar once and keep it, so the selected pill can
+  // slide between tabs (Motion layoutId equivalent) instead of the
+  // whole bar being rebuilt on every render.
+  const nav=$('#tabNav');
+  if(nav.dataset.built){
+    $$('#tabNav button[data-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tab===ui.tab)));
+    $$('.page').forEach(p=>p.classList.toggle('active',p.dataset.page===ui.tab));
+    moveTabIndicator();
+    return;
+  }
   // Brief section 5 navigation: 首页 / 交易 / 记一笔 (centre) / 统计 / 我的.
   const icon={
     home:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5"/><path d="M6.5 9.8V20h11V9.8"/></svg>',
@@ -315,7 +365,7 @@ function renderTabs(){
     mine:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.2-3.2 3.8-4.8 7-4.8s5.8 1.6 7 4.8"/></svg>'
   };
   const tabBtn=([k,label])=>`<button data-tab="${k}" aria-pressed="${ui.tab===k}" aria-label="切换到${label}"><span class="tab-ic">${icon[k]}</span><span class="tab-lb">${label}</span></button>`;
-  $('#tabNav').innerHTML=`
+  $('#tabNav').innerHTML=`<span class="tab-ind" id="tabInd" aria-hidden="true"></span>
     ${tabBtn(['home','首页'])}${tabBtn(['tx','交易'])}
     <button id="quickFab" data-tab="add" aria-pressed="${ui.tab==='add'}" aria-label="记一笔"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span class="tab-lb">记一笔</span></button>
     ${tabBtn(['stats','统计'])}${tabBtn(['mine','我的'])}`;
@@ -325,7 +375,10 @@ function renderTabs(){
     setTimeout(()=>{const i=$('#quickInput');if(i)i.focus({preventScroll:true});},350);
   });
   $$('.page').forEach(p=>p.classList.toggle('active',p.dataset.page===ui.tab));
+  nav.dataset.built='1';
+  requestAnimationFrame(()=>moveTabIndicator(false));
 }
+window.addEventListener('resize',()=>moveTabIndicator(false));
 function eyeIcon(hidden){
   return hidden
     ? '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.9A9.8 9.8 0 0 1 12 5.8c5 0 8.7 3.9 10 6.2a13.6 13.6 0 0 1-2.7 3.4M6.6 6.9A13.4 13.4 0 0 0 2 12c1.3 2.3 5 6.2 10 6.2 1.5 0 2.9-.3 4.1-.9"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>'
@@ -365,7 +418,7 @@ function renderHero(){
       </div>
     </div>
     <div>
-      <p class="font-ledger hero-num${heroNumClass(withMode?t.net:t.availableNet)}">${amtHTML(withMode?t.net:t.availableNet)}</p>
+      <p class="font-ledger hero-num${heroNumClass(withMode?t.net:t.availableNet)}" aria-label="${esc(amt(withMode?t.net:t.availableNet))}">${heroAmtHTML(withMode?t.net:t.availableNet)}</p>
       <p class="hero-sub">${state.assets.length===0&&state.transactions.length===0?'去「我的」添加资产，或点底部「记一笔」开始':`${withMode?`总资产 ${amt(t.totalAssets)} − 总负债 ${amt(t.totalLiab)}`:`可用资产 ${amt(t.available)} − 总负债 ${amt(t.totalLiab)}`}${withMode&&trend.length>=2?` · 较上月 ${trendDelta>=0?'+':'−'}${amt(Math.abs(trendDelta))}`:''}`}</p>
     </div>
     <div class="hero-grid">
@@ -393,6 +446,7 @@ function renderHero(){
   $('#heroRiskBtn').addEventListener('click',()=>{if(isColdStart()){setTab('mine');}else openRiskBreakdown();});
   const nmh=$('#netModeHelp');if(nmh)nmh.addEventListener('click',()=>openExplain('netMode'));
   $$('#hero [data-liquidity-help]').forEach(b=>b.addEventListener('click',()=>openExplain('liquidity')));
+  animateHeroRoll();
 }
 function budgetBarHTML(pct){
   const bg=pct>=90?'var(--danger)':pct>=70?'var(--warn)':'var(--accent)';

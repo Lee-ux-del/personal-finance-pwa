@@ -859,3 +859,29 @@ html{scroll-padding-bottom:calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 
 .btn-ghost.sm{padding:8px 12px;font-size:13px;min-height:44px;flex-shrink:0}
 .reminder-row{flex-wrap:wrap}
 @media (prefers-reduced-motion:reduce){#updateToast{transition:none}}
+
+/* ============================================================
+   v40 UI interaction (learned 2026-12-30, ui-interaction skill)
+   NumberFlow-style hero digit roll, sliding tab pill (Motion
+   layoutId equivalent), signature easing cubic-bezier(.2,0,0,1)
+   everywhere, quiet page entrance. No new colours or elements
+   beyond the indicator; centre 记一笔 stays same-size.
+   ============================================================ */
+.roll-d{display:inline-block;width:.58em;height:1em;overflow:hidden;vertical-align:bottom}
+.roll-s{display:flex;flex-direction:column;transition:transform .65s cubic-bezier(.2,0,0,1)}
+.roll-s>span{height:1em;line-height:1em;text-align:center}
+.roll-sep{display:inline-block;width:.3em;text-align:center}
+.tabbar .tab-ind{position:absolute;left:0;top:0;border-radius:22px;background:var(--glass-pill);box-shadow:var(--glass-pill-shadow);border:0.5px solid rgba(255,255,255,0.55);pointer-events:none;transition:transform .38s cubic-bezier(.2,0,0,1),width .38s cubic-bezier(.2,0,0,1),height .38s cubic-bezier(.2,0,0,1)}
+@media (prefers-color-scheme:dark){.tabbar .tab-ind{border-color:rgba(255,255,255,0.14)}}
+.tabbar button{z-index:1;background:transparent}
+.tabbar button[aria-pressed="true"]{background:transparent;box-shadow:none;border:0}
+.page.active{animation:pageIn .28s cubic-bezier(.2,0,0,1)}
+@keyframes pageIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.btn-accent,.btn-icon,.pill-btn,.backup-btn,.fund-btn,.month-switch button,.chips button,.pills button,.seg button,.tabbar button,.link-btn,.text-btn,.eye-btn,.hero-slim-row,.risk-btn{transition:transform .18s cubic-bezier(.2,0,0,1),opacity .15s ease,background-color .18s ease,color .18s ease,box-shadow .18s ease}
+.tabbar button .tab-ic{transition:transform .18s cubic-bezier(.2,0,0,1)}
+.bar i{transition:width .55s cubic-bezier(.2,0,0,1)}
+.split-bar i{transition:width .55s cubic-bezier(.2,0,0,1)}
+@media (prefers-reduced-motion:reduce){
+  .roll-s,.tabbar .tab-ind,.bar i,.split-bar i{transition:none}
+  .page.active{animation:none}
+}
