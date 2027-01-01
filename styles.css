@@ -885,3 +885,6 @@ html{scroll-padding-bottom:calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 
   .roll-s,.tabbar .tab-ind,.bar i,.split-bar i{transition:none}
   .page.active{animation:none}
 }
+
+/* v42: keep fixed tab bar composited (iOS fixed-bottom bug) */
+.tabbar{transform:translateZ(0);will-change:transform}
