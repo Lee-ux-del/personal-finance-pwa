@@ -2286,4 +2286,21 @@ bindQuickAccountModal();
 bindRiskDialog();
 bindImportPreview();
 bindUpdateToast();
+// Month rollover: if the viewed month was "current" when last seen and the
+// calendar has since moved on (e.g. Dec -> Jan), advance to the new month.
+// A month the user deliberately navigated to in the past stays put.
+let lastSeenDay=todayStr();
+function rollMonthIfNeeded(){
+  const cur=monthNow(),seen=state.settings.lastSeenMonth||'';
+  if(seen&&seen<cur&&ui.flowMonth===seen){ui.flowMonth=cur;state.settings.selectedMonth=cur;}
+  else if(!seen&&ui.flowMonth===monthShift(cur,-1)){ui.flowMonth=cur;state.settings.selectedMonth=cur;}
+  if(seen!==cur){state.settings.lastSeenMonth=cur;try{localStorage.setItem(STORE_KEY,JSON.stringify(state));}catch(e){}}
+}
+rollMonthIfNeeded();
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState!=='visible')return;
+  const dayChanged=todayStr()!==lastSeenDay;lastSeenDay=todayStr();
+  rollMonthIfNeeded();
+  if(dayChanged)render();
+});
 render();
