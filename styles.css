@@ -888,3 +888,10 @@ html{scroll-padding-bottom:calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 
 
 /* v42: keep fixed tab bar composited (iOS fixed-bottom bug) */
 .tabbar{transform:translateZ(0);will-change:transform}
+
+
+/* v43: overflow-x:hidden on html/body breaks position:fixed bottom bars
+   in iOS standalone (bar vanishes below viewport on short pages).
+   overflow-x:clip prevents horizontal scroll without that side effect. */
+html,body{overflow-x:clip}
+.tabbar{transform:translateZ(0)}

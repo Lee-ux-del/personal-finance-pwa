@@ -2297,14 +2297,6 @@ function rollMonthIfNeeded(){
   if(seen!==cur){state.settings.lastSeenMonth=cur;try{localStorage.setItem(STORE_KEY,JSON.stringify(state));}catch(e){}}
 }
 rollMonthIfNeeded();
-// iOS standalone quirk: after the keyboard opens/closes, position:fixed
-// bottom bars can end up below the visible viewport. Compensate with
-// visualViewport so the tab bar always sits at the visible bottom.
-if(window.visualViewport){
-  const vv=window.visualViewport,navEl=$('#tabNav');
-  const fixNav=()=>{if(!navEl)return;const gap=Math.max(0,window.innerHeight-vv.height-vv.offsetTop);navEl.style.bottom=(gap>2?gap:0)+'px';};
-  vv.addEventListener('resize',fixNav);vv.addEventListener('scroll',fixNav);fixNav();
-}
 document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState!=='visible')return;
   const dayChanged=todayStr()!==lastSeenDay;lastSeenDay=todayStr();
